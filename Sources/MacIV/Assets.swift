@@ -1,0 +1,159 @@
+import Foundation
+import Metal
+import simd
+
+/// Turns game files into GPU models, with caching.
+final class Assets: @unchecked Sendable {
+    let lib: GameLibrary, gpu = Renderer.shared
+    private var models: [String: GPUModel] = [:], textures: [String: [UInt32: MTLTexture]] = [:], names: [String: [String]] = [:]
+    private let lock = NSLock()
+    private var worlds: [Episode: World] = [:]
+    private let worldLock = NSLock()
+    func world(_ e: Episode) -> World { worldLock.lock(); defer { worldLock.unlock() }; if let w = worlds[e] { return w }; let w = World(lib, e); worlds[e] = w; return w }
+    init(_ l: GameLibrary) { lib = l }
+
+    static let slots = ["head", "uppr", "lowr", "suse", "hand", "feet", "jack", "hair", "sus2", "teef", "face"]
+
+    private func cached<T>(_ get: () -> T?, _ set: (T) -> Void, _ make: () -> T) -> T {
+        lock.lock(); if let x = get() { lock.unlock(); return x }; lock.unlock()
+        let v = make(); lock.lock(); set(v); lock.unlock(); return v
+    }
+    private func upload(_ t: [UInt32: TextureData]) -> [UInt32: MTLTexture] { t.compactMapValues { gpu.texture($0) } }
+    /// A texture dictionary file, plus the names inside it.
+    private func dictionary(_ key: String, _ entry: () -> FileEntry?) -> [UInt32: MTLTexture] {
+        cached({ textures[key] }, { textures[key] = $0 }) {
+            guard let e = entry(), let r = Resource(e.load()) else { return [:] }
+            let t = Models.textures(r); lock.lock(); names[key] = t.values.map(\.name); lock.unlock(); return upload(t)
+        }
+    }
+
+    private func finish(_ g: GPUModel, _ meshes: [Mesh], paint: [SIMD3<Float>] = [], world: Bool = false, _ look: (String) -> MTLTexture?) {
+        var lo = SIMD3<Float>(repeating: 1e9), hi = -lo
+        for m in meshes { for v in m.vertices { let p = SIMD3(v.px, v.py, v.pz); lo = min(lo, p); hi = max(hi, p) }
+            if m.material.textures[Material.diffuse] == "", !m.material.shader.contains("vehicle") { continue }     // helper geometry with no picture
+            if let x = gpu.mesh(m, lookup: look, paint: paint, world: world) { g.meshes.append(x) } }
+        if hi.x >= lo.x { g.center = (g.meshes.isEmpty ? .zero : (lo + hi) / 2); g.radius = max(0.1, simd_length(hi - lo) / 2) }
+    }
+
+    func model(_ name: String, _ e: Episode, variation: [(slot: Int, drawable: Int, texture: Int)] = [], paint: [Int] = [], worn: [(slot: Int, index: Int)] = []) -> GPUModel {
+        let n = name.lowercased(), key = "\(worn.map { "\($0.slot):\($0.index)" })\(e.rawValue)\(n)|\(variation.map { "\($0.slot),\($0.drawable),\($0.texture)" }.joined(separator: ";"))|\(paint)"
+        return cached({ models[key] }, { $0.name = n; models[key] = $0 }) {
+            if n == "player" { return player(e, variation) }
+            if let w = lib.find(n + ".wdd", e) { let g = ped(n, w, e, variation); wear(worn, n, e, g); return g }
+            if let f = lib.find(n + ".wft", e) { return vehicle(n, f, e, paint) }
+            return lib.find(n + ".wdr", e).map { prop(n, $0) { self.lib.find(n + ".wtd", e) } } ?? GPUModel()
+        }
+    }
+
+    func prop(_ n: String, _ f: FileEntry, txd: () -> FileEntry?) -> GPUModel {
+        let g = GPUModel(); guard let r = Resource(f.load()) else { return g }
+        g.skeleton = Models.skeleton(r, 0); let own = upload(Models.embedded(r, 0)), ext = dictionary("txd:" + n, txd)
+        finish(g, Models.meshes(r, 0)) { own[joaat($0)] ?? ext[joaat($0)] }
+        return g
+    }
+
+    /// Picks the texture letter chosen by the cutscene: head_diff_000_a_whi -> head_diff_000_b_*.
+    private func variant(_ name: String, _ letter: Int, among: [String]) -> String {
+        let p = name.split(separator: "_"); guard letter > 0, p.count == 5, p[1] == "diff", let c = UnicodeScalar(97 + letter) else { return name }
+        let want = "\(p[0])_diff_\(p[2])_\(Character(c))_"; return among.first { $0.hasPrefix(want + p[4]) } ?? among.first { $0.hasPrefix(want) } ?? name
+    }
+
+    /// A few files disagree on the last part of a name: head_diff_000_a_uni is stored as head_diff_000_a_whi.
+    private func kin(_ name: String, _ among: [String]) -> String? { let p = name.split(separator: "_"); return p.count == 5 ? among.first { $0.hasPrefix(p.dropLast().joined(separator: "_") + "_") } : nil }
+
+    private func ped(_ n: String, _ f: FileEntry, _ e: Episode, _ variation: [(slot: Int, drawable: Int, texture: Int)]) -> GPUModel {
+        let g = GPUModel(); guard let r = Resource(f.load()) else { return g }
+        if let w = lib.find(n + ".wft", e), let s = Resource(w.load()), let d = s.ptr(0xB4) { g.skeleton = Models.skeleton(s, d) }
+        let parts = Dictionary(r.dictionary, uniquingKeysWith: { a, _ in a }), tex = dictionary("ped:\(e.rawValue)\(n)") { lib.find(n + ".wtd", e) }
+        lock.lock(); let all = names["ped:\(e.rawValue)\(n)"] ?? []; lock.unlock()
+        for (i, slot) in Self.slots.enumerated() {
+            let v = variation.last { $0.slot == i }
+            func part(_ n: Int) -> Int? { ["u", "r", "m"].lazy.compactMap({ parts[joaat(String(format: "%@_%03d_%@", slot, n, $0))] }).first }
+            // A choice the model doesn't have must not leave someone without a head, chest or legs.
+            guard let d = part(v?.drawable ?? 0) ?? (i < 3 ? part(0) : nil) else { continue }
+            let own = upload(Models.embedded(r, d))
+            finish(g, Models.meshes(r, d)) { t in let q = self.variant(t, v?.texture ?? 0, among: all); return own[joaat(q)] ?? tex[joaat(q)] ?? tex[joaat(t)] ?? self.kin(t, all).flatMap { tex[joaat($0)] } }
+        }
+        g.center = [0, 0, 0]; g.radius = 1.1; return g
+    }
+
+    /// Hats, glasses, earpieces and cigarettes: rigid pieces that follow the head.
+    private static let places = ["head", "eyes", "ears", "mouth"]
+    private func wear(_ worn: [(slot: Int, index: Int)], _ n: String, _ e: Episode, _ g: GPUModel) {
+        guard !worn.isEmpty, let head = g.skeleton?.bones.firstIndex(where: { $0.name.lowercased().hasSuffix("head") }), let f = lib.find(n + "_p.wdd", e), let r = Resource(f.load()) else { return }
+        let parts = Dictionary(r.dictionary, uniquingKeysWith: { a, _ in a }), tex = dictionary("worn:\(e.rawValue)\(n)") { lib.find(n + "_p.wtd", e) }
+        for place in Set(worn.map(\.slot)) where Self.places.indices.contains(place) {
+            guard let w = worn.last(where: { $0.slot == place }), let d = parts[joaat(String(format: "p_%@_%03d", Self.places[place], w.index))] else { continue }
+            let own = upload(Models.embedded(r, d))
+            finish(g, Models.meshes(r, d).map { var m = $0; m.bone = head; m.skinned = false; return m }) { own[joaat($0)] ?? tex[joaat($0)] }
+        }
+        g.center = [0, 0, 0]; g.radius = 1.1
+    }
+
+    private func player(_ e: Episode, _ variation: [(slot: Int, drawable: Int, texture: Int)]) -> GPUModel {
+        let g = GPUModel(); if let w = lib.playerFile("player.wft", e), let s = Resource(w.load()), let d = s.ptr(0xB4) { g.skeleton = Models.skeleton(s, d) }
+        let all = lib.archive(e.rawValue + "pc/models/cdimages/playerped.rpf").keys.filter { $0.hasSuffix(".wtd") }.map { String($0.dropLast(4)) }.sorted()
+        for (i, slot) in Self.slots.enumerated() {
+            let v = variation.last { $0.slot == i }
+            guard let f = ["u", "r", "m"].lazy.compactMap({ self.lib.playerFile(String(format: "%@_%03d_%@.wdr", slot, v?.drawable ?? 0, $0), e) }).first, let r = Resource(f.load()) else { continue }
+            let own = upload(Models.embedded(r, 0))
+            finish(g, Models.meshes(r, 0)) { t in
+                if let x = own[joaat(t)] { return x }
+                let q = self.variant(t, v?.texture ?? 0, among: all), d = self.dictionary("player:\(e.rawValue)\(q)") { self.lib.playerFile(q + ".wtd", e) }
+                return d[joaat(q)] ?? d.values.first
+            }
+        }
+        g.center = [0, 0, 0]; g.radius = 1.1; return g
+    }
+
+    private func vehicle(_ n: String, _ f: FileEntry, _ e: Episode, _ paint: [Int]) -> GPUModel {
+        let g = GPUModel(); guard let r = Resource(f.load()), let d = r.ptr(0xB4) else { return g }
+        g.skeleton = Models.skeleton(r, d)
+        var chain = [n], c = n; while let p = lib.txdParent(c), chain.count < 6 { chain.append(p); c = p }
+        for s in ["vehshare", "vehshare_truck"] where !chain.contains(s) { chain.append(s) }
+        let own = upload(Models.embedded(r, d)), dicts = chain.map { q in dictionary("veh:\(e.rawValue)\(q)") { lib.find(q + ".wtd", e) } }
+        let look: (String) -> MTLTexture? = { t in own[joaat(t)] ?? dicts.lazy.compactMap { $0[joaat(t)] }.first }
+        let cols = (paint.isEmpty ? [1, 1] : paint).map { lib.carColors.indices.contains($0) ? lib.carColors[$0] : SIMD3<Float>(repeating: 0.5) }
+        let mats = Models.materials(r, d); finish(g, Models.meshes(r, d), paint: cols, look)
+        if let kids = r.ptr(0xD4), let sk = g.skeleton {
+            for i in 0..<Int(r.v.u8(0x1F3)) {
+                guard let k = r.ptr(kids + 4 * i) else { continue }
+                let bone = r.v.short(k + 14); guard let idx = sk.bones.firstIndex(where: { _ in true }).map({ _ in bone }), idx < sk.bones.count, sk.bones[idx].name.lowercased().hasPrefix("wheel") else { continue }
+                g.wheelBones.append(idx)
+                if g.wheel.isEmpty, let q = r.ptr(k + 0x90) { g.wheel = Models.meshes(r, q, inherit: mats).compactMap { gpu.mesh($0, lookup: look, paint: cols) } }
+            }
+        }
+        return g
+    }
+
+    // MARK: map
+
+    private func mapTexture(_ txd: String, _ h: UInt32, _ e: Episode, _ world: World) -> MTLTexture? {
+        var t: String? = txd, n = 0
+        while let c = t, n < 8 { if let x = dictionary("map:\(e.rawValue)" + c, { world.files[c + ".wtd"] })[h] { return x }; t = world.parent(c); n += 1 }
+        return nil
+    }
+    func mapModel(_ o: MapObject, _ e: Episode = .iv) -> GPUModel {
+        let world = world(e), key = "map:\(e.rawValue)" + o.name
+        return cached({ models[key] }, { models[key] = $0 }) {
+            let g = GPUModel(); g.name = o.name
+            if let d = o.dictionary, let f = world.files[d + ".wdd"], let r = Resource(f.load()), let at = r.dictionary.first(where: { $0.0 == joaat(o.name) })?.1 {
+                let own = upload(Models.embedded(r, at)), sk = Models.skeleton(r, at); finish(g, Models.meshes(r, at).map { sk?.placed($0) ?? $0 }, world: true) { own[joaat($0)] ?? self.mapTexture(o.txd, joaat($0), e, world) }
+            } else if let f = world.files[o.name + ".wdr"] ?? world.files[o.name + ".wft"], let r = Resource(f.load()) {
+                let at = f.size > 0 && r.type == 112 ? r.ptr(0xB4) ?? 0 : 0, own = upload(Models.embedded(r, at))
+                g.skeleton = Models.skeleton(r, at); finish(g, Models.meshes(r, at).map { g.skeleton?.placed($0) ?? $0 }, world: true) { own[joaat($0)] ?? self.mapTexture(o.txd, joaat($0), e, world) }
+            }
+            return g
+        }
+    }
+    func surroundings(_ p: [SIMD3<Float>], _ e: Episode, radius: Float = 220, removing: [(SIMD3<Float>, String)]) -> [StaticBatch] {
+        var groups: [String: (MapObject, [simd_float4x4])] = [:]
+        for i in world(e).around(p, radius: radius, removing: removing) { groups[i.object.name, default: (i.object, [])].1.append(i.transform) }
+        let list = groups.sorted { $0.key < $1.key }.map(\.value); var out = [StaticBatch?](repeating: nil, count: list.count); let l = NSLock()
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in autoreleasepool {
+            let (o, at) = list[i], g = self.mapModel(o, e); if g.meshes.isEmpty { return }
+            if let b = gpu.device.makeBuffer(bytes: at, length: at.count * 64) { l.lock(); out[i] = StaticBatch(model: g, buffer: b, count: at.count); l.unlock() }
+        } }
+        return out.compactMap { $0 }
+    }
+}

@@ -1,0 +1,55 @@
+import SwiftUI
+
+/// The menu bar: one menu per page, plus the player's controls.
+struct Menus: Commands {
+    static let titles = ["Start", "Cutscenes", "Files", "Mods", "Controls"]
+    @ObservedObject var model: AppModel
+    private var ready: Bool { if case .ready = model.phase { return true }; return false }
+    private func go(_ p: Page) { model.stop(); model.page = p }
+    var body: some Commands {
+        CommandMenu("Start") {
+            Button("Go to Start") { go(.start) }.keyboardShortcut("1").disabled(!ready)
+            Divider()
+            Button("Change Game Folder…") { model.stop(); model.chooseFolder() }.keyboardShortcut("o")
+        }
+        CommandMenu("Cutscenes") {
+            Button("All Cutscenes") { model.episode = nil; go(.cutscenes) }.keyboardShortcut("2").disabled(!ready)
+            Divider()
+            ForEach(Episode.allCases, id: \.self) { e in Button(["GTA IV", "The Lost and Damned", "The Ballad of Gay Tony"][Episode.allCases.firstIndex(of: e)!]) { model.episode = e; go(.cutscenes) }.disabled(!ready) }
+        }
+        CommandMenu("Files") {
+            Button("All Files") { model.stop(); model.browse(nil) }.keyboardShortcut("3").disabled(!ready)
+            Divider()
+            ForEach(Kind.allCases, id: \.self) { k in Button(k.title.capitalized) { model.stop(); model.browse(k) }.disabled(!ready) }
+        }
+        CommandMenu("Mods") {
+            Button("Installed Mods and Changes") { go(.mods) }.keyboardShortcut("4").disabled(!ready)
+            Button("Install a Mod…") { model.pickMod() }.keyboardShortcut("i").disabled(!ready || model.busy)
+            Divider()
+            Toggle("Edit Mode", isOn: Binding { model.editing } set: { model.setEditing($0) }).keyboardShortcut("e").disabled(!ready || model.busy)
+            Button("Undo Last Change") { if let e = model.shop?.edits.first { model.change("undoing \(e.title)") { try $0.undo(e.id); return "undone: \(e.title)" } } }.keyboardShortcut("z", modifiers: [.command, .option]).disabled(!ready || model.busy || model.shop?.edits.isEmpty ?? true)
+            Button("Restore Everything…") { model.restoreAll() }.disabled(!ready || model.busy || model.shop?.edits.isEmpty ?? true)
+        }
+        CommandMenu("Controls") {
+            if let p = model.player { PlayerMenu(player: p); Divider(); Button("Back to Cutscenes") { model.stop() } }
+            else { Button("Play Selected Cutscene") { if let s = model.scenes.first(where: { $0.id == model.scene }) { model.play(s.cut) } }.keyboardShortcut(.return).disabled(!ready || model.page != .cutscenes || model.scene == nil) }
+            Divider()
+            Button("Full Screen") { NSApp.mainWindow?.toggleFullScreen(nil) }.keyboardShortcut("f", modifiers: [.command, .control])
+        }
+    }
+}
+
+private struct PlayerMenu: View {
+    @ObservedObject var player: CutscenePlayer
+    var body: some View {
+        Button(player.playing ? "Pause" : "Play") { player.toggle() }.keyboardShortcut(.space, modifiers: [])
+        Button("Back 5 Seconds") { player.seek(player.time - 5) }.keyboardShortcut(.leftArrow, modifiers: [])
+        Button("Forward 5 Seconds") { player.seek(player.time + 5) }.keyboardShortcut(.rightArrow, modifiers: [])
+        Button("Restart") { player.seek(0) }.keyboardShortcut("r")
+        Picker("Speed", selection: $player.speed) { Text("¼×").tag(0.25); Text("½×").tag(0.5); Text("1×").tag(1.0); Text("2×").tag(2.0) }
+        Divider()
+        Toggle("Free Camera", isOn: $player.free).keyboardShortcut("c", modifiers: [])
+        Toggle("Subtitles", isOn: $player.showText).keyboardShortcut("s")
+        Toggle("Sound", isOn: Binding { !player.muted } set: { player.muted = !$0 }).keyboardShortcut("m", modifiers: [.command, .shift])
+    }
+}

@@ -1,0 +1,47 @@
+import Foundation
+let args = CommandLine.arguments
+if args.count > 1, args[1] == "--survey" { Survey.run(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--snapshot" { Snapshot.run(args.dropFirst(2).map { $0 }) }
+if args.count > 2, args[1] == "--near", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == args[2] }) {
+    World(lib, c.episode).describe(c.file.sections[0].offset, Float(args.count > 3 ? args[3] : "15") ?? 15)
+}
+if args.count > 3, args[1] == "--materials", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == args[2] }) {
+    let a = Assets(lib); var seen = Set<String>()
+    func show(_ n: String, _ g: GPUModel) { for m in g.meshes { let s = "\(n) | \(m.shader) | \(m.textureName) | fmt \(m.diffuse.map { "\($0.pixelFormat.rawValue)" } ?? "MISSING") mode \(m.u.mode) blend \(m.blended) v \(m.vertexCount) color \(String(m.vb.contents().load(fromByteOffset: 32, as: UInt32.self), radix: 16))"; if seen.insert(s).inserted { print(s) } } }
+    if args[3] == "cast" { for s in c.file.sections { for m in s.models { show(m.model, a.model(m.model, c.episode)) } } }
+    else { for i in a.world(c.episode).around([c.file.sections[0].offset], radius: Float(args[3]) ?? 10, removing: []) { show(i.object.name, a.mapModel(i.object, c.episode)) } }
+}
+if args.count > 1, args[1] == "--index", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) {
+    let t = Date(), x = GameIndex(lib); print(x.items.count, "files,", x.archives.count, "archives in", -t.timeIntervalSinceNow, "s; unreadable:", x.problems)
+    for k in Kind.allCases { print(k.rawValue, x.items.lazy.filter { $0.kind == k }.count) }
+    // Spot-check the decoders on a spread of files.
+    let audio = x.items.filter { $0.kind == .audio }, pick = stride(from: 0, to: audio.count, by: max(1, audio.count / 400)).map { audio[$0] }
+    let l = NSLock(); var bank = 0, stream = 0, bad = 0, sounds = 0, none: [String] = []
+    DispatchQueue.concurrentPerform(iterations: pick.count) { i in autoreleasepool {
+        let d = pick[i].load()
+        if let b = SoundBank(d) { let r = b.entries.prefix(8).map { b.decode($0) }, m = r.filter { $0.mismatches > 0 }.count; if r.contains(where: { $0.clipped > $0.sound.left.count / 200 }) { l.lock(); none.append("clipping " + pick[i].name); l.unlock() }; l.lock(); bank += 1; sounds += b.entries.count; bad += m; l.unlock() }
+        else if let s = SoundTrack(pick[i].entry!, name: pick[i].name) { l.lock(); stream += 1; bad += s.mismatches; l.unlock() }
+        else { l.lock(); none.append(pick[i].archive + "/" + pick[i].name); l.unlock() }
+    } }
+    print("audio sample:", bank, "banks (\(sounds) sounds),", stream, "streams,", bad, "mismatches, unreadable:", none.count, none.prefix(5))
+}
+if args.count > 3, args[1] == "--tree", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == args[2] }) { for n in args.dropFirst(3) { print("==", n); World(lib, c.episode).tree(n, from: c.file.sections[0].offset) } }
+if args.count > 1, args[1] == "--strip" { Snapshot.strip(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--pick" { Snapshot.pick(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--motion" { Snapshot.motion(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--bone" { Snapshot.bone(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--check" { Snapshot.check(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--rest" { Snapshot.rest(args.dropFirst(2).map { $0 }) }
+if args.count > 2, args[1] == "--find", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) { World(lib, .iv).find(args[2]) }
+if args.count > 1, args[1] == "--view" { Snapshot.view(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--bench" { Snapshot.bench(args.dropFirst(2).map { $0 }) }
+if args.count > 1, args[1] == "--audit" { Audit.run(args.dropFirst(2).map { $0 }) }
+if args.count > 2, args[1] == "--exports" { Audit.exports(URL(fileURLWithPath: args[2])) }
+if args.count > 2, args[1] == "--cat", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) { for i in GameIndex(lib).items where i.file.lowercased() == args[2].lowercased() { print("--", i.archive); print(Preview.readable(i.load())) } }
+if args.count > 1, args[1] == "--groups", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) { World(lib, args.count > 2 ? Episode(rawValue: args[2]) ?? .iv : .iv).groups() }
+if args.count > 2, args[1] == "--names", let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) { for i in GameIndex(lib).items where (i.archive + "/" + i.name).lowercased().contains(args[2].lowercased()) { print(i.archive, i.name, i.size) } }
+if args.count > 2, args[1] == "--props" { Audit.props(args[2]) }
+if args.count > 1, args[1] == "--cast" { Audit.cast() }
+if args.count > 3, args[1] == "--mods" { ModCheck.run(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])) }
+// Only the real app opens a window; the bare command never does, whatever it is asked.
+if Bundle.main.bundleIdentifier != nil { MacIVApp.main() }

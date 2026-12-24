@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>MacIV</title>
+  <rect width="1024" height="1024" fill="#d6281e"/>
+  <path fill="#fff" d="M512 252V194L602 104H704V150L602 252Z"/>
+  <path fill="#fff" fill-rule="evenodd" d="M512 344L614 292H760L872 404V612L744 862L624 920L512 876L400 920L280 862L152 612V404L264 292H410Z
+    M266 430V750H362V430Z
+    M410 430L526 750H642L758 430H656L584 640L512 430Z"/>
+</svg>

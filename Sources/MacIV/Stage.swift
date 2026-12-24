@@ -1,0 +1,96 @@
+import Foundation
+import simd
+
+/// One loaded cutscene: gives the full scene for any moment in time.
+final class Stage: @unchecked Sendable {
+    let cut: Cutscene, assets: Assets
+    private var clips: [[String: AnimClip]] = []
+    private var places: [[StaticBatch]] = [], placeOf: [Int] = []
+    private(set) var missing: [String] = []
+    var duration: Double { cut.file.duration }
+
+    init(_ c: Cutscene, _ a: Assets, surroundings: Bool = true, progress: ((String) -> Void)? = nil) {
+        cut = c; assets = a
+        progress?("animation"); let n = c.file.sections.count; var k = [[String: AnimClip]](repeating: [:], count: n); let l = NSLock()
+        DispatchQueue.concurrentPerform(iterations: n) { i in let x = a.lib.clips(c, section: i); l.lock(); k[i] = x; l.unlock() }
+        clips = k
+        progress?("models"); var jobs: [String: (CutModel, CutSection)] = [:]
+        for s in c.file.sections { for m in s.models { jobs["\(m.model.lowercased())|\(s.variations[m.id] ?? [])|\(s.vehicleColors[m.id] ?? [])|\(s.pedProps[m.id] ?? [])"] = (m, s) } }
+        let list = Array(jobs.values)
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in autoreleasepool {
+            let g = a.model(list[i].0.model, c.episode, variation: list[i].1.variations[list[i].0.id] ?? [], paint: list[i].1.vehicleColors[list[i].0.id] ?? [], worn: list[i].1.pedProps[list[i].0.id] ?? [])
+            if g.meshes.isEmpty { l.lock(); missing.append(list[i].0.model); l.unlock() }
+        } }
+        guard surroundings else { return }
+        progress?("surroundings")
+        // Sections that share a place share its map. What to load follows the camera, which can travel a long way.
+        var spots: [(offset: SIMD3<Float>, gone: [String], section: CutSection, eyes: [SIMD3<Float>])] = []
+        for (i, s) in c.file.sections.enumerated() {
+            let gone = s.removed.map { "\($0.1.lowercased()) \($0.0)" }.sorted(), k = spots.firstIndex { simd_distance($0.offset, s.offset) < 5 && $0.gone == gone } ?? spots.count
+            if k == spots.count { spots.append((s.offset, gone, s, [])) }
+            placeOf.append(k)
+            if let cam = clips[i][s.camera.lowercased()] { for f in stride(from: Float(0), to: Float(cam.frames), by: 10) { if let p = cam.vector(f, Track.camPosition) {
+                let e = s.offset + p; if !spots[k].eyes.contains(where: { simd_distance($0, e) < 8 }) { spots[k].eyes.append(e) } } } }
+        }
+        for s in spots { places.append(a.surroundings(s.eyes.isEmpty ? [s.offset] : s.eyes, c.episode, removing: s.section.removed)) }
+    }
+    func batches(_ t: Double) -> [StaticBatch] { let i = section(t).0; return placeOf.indices.contains(i) ? places[placeOf[i]] : [] }
+    var placeCount: Int { places.count }
+
+    private func section(_ t: Double) -> (Int, Float) {
+        let s = cut.file.sections, i = s.lastIndex { $0.start <= t + 1e-6 } ?? 0; return (i, Float(max(0, t - s[i].start) * 30))
+    }
+    /// ORIENT is deliberately unused: the animations are already in map axes (every matching door lines up without it).
+    private func origin(_ s: CutSection) -> simd_float4x4 { trs(s.offset, noRotation) }
+
+    /// Blending across a cut between shots would smear everything for one frame, so hold the last frame instead.
+    private func frame(_ f: Float, _ cam: AnimClip?) -> Float {
+        guard let cam, let a = cam.at(Int(f), Track.camPosition), let b = cam.at(Int(f) + 1, Track.camPosition) else { return f }
+        var jump = simd_distance(a, b) > 0.35
+        if let p = cam.at(Int(f), Track.camRotation), let q = cam.at(Int(f) + 1, Track.camRotation), abs(simd_dot(p, q)) < 0.996 { jump = true }
+        if let p = cam.at(Int(f), Track.fov), let q = cam.at(Int(f) + 1, Track.fov), abs(p.x - q.x) > 3 { jump = true }
+        return jump ? f.rounded(.down) : f
+    }
+
+    func camera(_ t: Double) -> ViewCamera? {
+        let (i, f0) = section(t), s = cut.file.sections[i]; guard i < clips.count, let c = clips[i][s.camera.lowercased()] else { return nil }
+        let f = frame(f0, c), o = origin(s); guard let p = c.vector(f, Track.camPosition), let q = c.rotation(f, Track.camRotation) else { return nil }
+        let e = o * SIMD4<Float>(p, 1); return ViewCamera(eye: .init(e.x, e.y, e.z), rotation: simd_quatf(o) * q, fov: c.vector(f, Track.fov)?.x ?? 45)
+    }
+
+    func actors(_ t: Double) -> [SceneItem] {
+        let (i, f0) = section(t), s = cut.file.sections[i]; guard i < clips.count else { return [] }
+        let k = clips[i], f = frame(f0, k[s.camera.lowercased()]), o = origin(s)
+        return s.models.compactMap { m in
+            guard let c = k[m.anim.lowercased()] else { return nil }
+            let g = assets.model(m.model, cut.episode, variation: s.variations[m.id] ?? [], paint: s.vehicleColors[m.id] ?? [], worn: s.pedProps[m.id] ?? [])
+            var w = o; if let p = c.vector(f, Track.moverPosition) { w = w * trs(p, c.rotation(f, Track.moverRotation) ?? noRotation) }
+            guard let sk = g.skeleton else { return SceneItem(model: g, world: w * trs(c.vector(f, Track.position) ?? .zero, c.rotation(f, Track.rotation) ?? noRotation), pose: nil) }
+            var all = [c]; if let n = m.faceAnim, let x = k[n.lowercased()] { all.append(x) }
+            let gone = Set((s.removedBones[m.id] ?? []).compactMap { id in sk.bones.firstIndex { $0.id == id } })
+            return SceneItem(model: g, world: w, pose: sk.pose(all, f), hidden: gone)
+        }
+    }
+
+    /// Model names in the same order as `actors`.
+    func actorNames(_ t: Double) -> [String] {
+        let i = section(t).0; guard i < clips.count else { return [] }
+        return cut.file.sections[i].models.filter { clips[i][$0.anim.lowercased()] != nil }.map(\.model)
+    }
+
+    func lights(_ t: Double) -> [LightU] {
+        let (i, f0) = section(t), s = cut.file.sections[i]; guard i < clips.count else { return [] }
+        let f = frame(f0, clips[i][s.camera.lowercased()]).rounded(.down), o = origin(s)
+        return s.lights.compactMap { n in
+            guard let c = clips[i][n.lowercased()], let p = c.vector(f, Track.position), let col = c.vector(f, Track.lightColor), let d = c.vector(f, Track.lightDirection),
+                  let pow = c.vector(f, Track.lightIntensity)?.x, let r = c.vector(f, Track.lightFalloff)?.x, pow > 0, r > 0 else { return nil }
+            let cone = c.vector(f, Track.lightCone)?.x ?? 60, w = o * SIMD4<Float>(p, 1), q = simd_normalize(o * SIMD4<Float>(d, 0))
+            return LightU(posRange: .init(w.x, w.y, w.z, r), color: .init(col * min(pow, 30) * 0.12, 1), dirCos: .init(q.x, q.y, q.z, cos(min(cone, 89) * .pi / 180)))
+        }
+    }
+
+    func frameUniforms(_ cam: ViewCamera, aspect: Float) -> FrameU {
+        var f = FrameU(); f.viewProj = cam.viewProj(aspect: aspect); f.eye = .init(cam.eye, 1); f.fog = .init(0.42, 0.47, 0.53, 900); return f
+    }
+    static let clear = (0.60, 0.66, 0.72)
+}

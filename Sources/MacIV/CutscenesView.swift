@@ -1,0 +1,96 @@
+import SwiftUI
+
+struct CutscenesView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var text = ""; private var ep: Episode? { model.episode }
+    private var list: [AppModel.SceneInfo] { let q = text.lowercased(); return model.scenes.filter { (ep == nil || $0.cut.episode == ep) && (q.isEmpty || $0.find.contains(q)) } }
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                Search(hint: "name, character or line", text: $text)
+                Pivot(items: [(Episode?.none, "all"), (.iv, "iv"), (.tlad, "damned"), (.tbogt, "gay tony")], pick: $model.episode)
+                let l = list
+                ScrollViewReader { r in
+                    ScrollView { LazyVStack(spacing: 0) { ForEach(l) { s in Row(title: s.cut.name, detail: s.cut.file.duration.clock + "  " + s.cast, on: model.scene == s.id) { model.scene = s.id }.id(s.id) } } }
+                        .onAppear { if let s = model.scene { r.scrollTo(s, anchor: .center) } }
+                }
+                Text("\(l.count) cutscenes").font(.plain(11)).foregroundStyle(Metro.dim)
+            }.frame(width: 300).padding(.leading, 28).padding(.bottom, 14)
+            if let s = model.scenes.first(where: { $0.id == model.scene }) { SceneDetail(info: s).id(s.id) }
+            else { Text("pick a cutscene").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }
+    }
+}
+
+struct SceneDetail: View {
+    @EnvironmentObject var model: AppModel
+    let info: AppModel.SceneInfo
+    private struct Thing: Identifiable { let id: String, name: String, kind: GameLibrary.ModelKind }
+    private var things: [Thing] { var seen = Set<String>(); return info.cut.file.sections.flatMap(\.models).filter { seen.insert($0.model.lowercased()).inserted }.map { Thing(id: $0.model, name: People.name($0.model, info.cut.episode), kind: model.lib.kind($0, info.cut.episode)) } }
+    var body: some View {
+        let c = info.cut, f = c.file, t = things
+        ScrollView { VStack(alignment: .leading, spacing: 14) {
+            Text(c.name).font(.system(size: 54, weight: .thin)); Text(c.episode.title).font(.plain(14)).foregroundStyle(Metro.dim).padding(.top, -14)
+            HStack(spacing: 8) {
+                Tile(title: "play", value: f.duration.clock, icon: "play.fill", color: Metro.cobalt) { model.play(c) }
+                fact("\(f.sections.count)", f.sections.count == 1 ? "part" : "parts", "square.stack")
+                fact("\(Set(f.sections.map(\.camera)).count)", "camera", "video")
+                fact("\(Set(f.sections.flatMap(\.lights)).count)", "lights", "lightbulb")
+                fact(c.sound.isEmpty ? "none" : "yes", "sound", c.sound.isEmpty ? "speaker.slash" : "speaker.wave.2")
+            }
+            if let p = c.parent { Text("This is a piece of \(p) and uses its sound.").foregroundStyle(Metro.dim) }
+            if c.sound.isEmpty { Text("The game has no sound track for this one.").foregroundStyle(Metro.dim) }
+            ForEach([(GameLibrary.ModelKind.character, "characters", Metro.cyan), (.vehicle, "vehicles", Metro.orange), (.prop, "props", Metro.steel)], id: \.1) { k, title, color in
+                let l = t.filter { $0.kind == k }
+                if !l.isEmpty { Heading(title); Flow { ForEach(l) { x in Text(x.name).font(.plain(13)).padding(.horizontal, 10).padding(.vertical, 7).background(color).help(x.id) } } }
+            }
+            HStack(spacing: 8) {
+                if !c.sound.isEmpty { Flat(title: "export sound", icon: "square.and.arrow.down", color: Metro.emerald) { let lib = model.lib!; model.export { d in try Exporter.check(d, lib); guard let s = Sound.timeline(c) else { return "the sound couldn't be read" }; try s.wav.write(to: d.appendingPathComponent(Exporter.safe(c.name) + ".wav")); return "saved \(c.name).wav" } } }
+                if !info.lines.isEmpty { Flat(title: "export subtitles", icon: "square.and.arrow.down", color: Metro.violet) { let lib = model.lib!, l = info.lines; model.export { d in try Exporter.check(d, lib); try Self.srt(l).write(to: d.appendingPathComponent(Exporter.safe(c.name) + ".srt"), atomically: true, encoding: .utf8); return "saved \(c.name).srt" } } }
+            }.padding(.top, 8)
+            Heading("subtitles")
+            if info.lines.isEmpty { Text(f.subtitles.isEmpty ? "none in this scene" : "the game's text file has no words for this scene").foregroundStyle(Metro.dim) }
+            LazyVStack(alignment: .leading, spacing: 5) { ForEach(Array(info.lines.enumerated()), id: \.offset) { _, l in HStack(alignment: .top, spacing: 14) { Text(l.0.start.clock).foregroundStyle(Metro.dim).monospacedDigit().frame(width: 40, alignment: .leading); Text(l.1).textSelection(.enabled) } } }
+        }.font(.plain(14)).foregroundStyle(.white).padding(.horizontal, 34).padding(.bottom, 40).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+    private func fact(_ v: String, _ t: String, _ icon: String) -> some View { VStack(alignment: .leading, spacing: 0) { Image(systemName: icon).font(.light(20)); Spacer(); Text(v).font(.light(28)); Text(t).font(.plain(14)) }.padding(14).frame(width: 110, height: 150, alignment: .leading).background(Metro.faint).accessibilityElement(children: .combine) }
+    nonisolated static func srt(_ l: [(Subtitle, String)]) -> String {
+        func s(_ t: Double) -> String { let m = Int((t * 1000).rounded()); return String(format: "%02d:%02d:%02d,%03d", m / 3_600_000, m / 60000 % 60, m / 1000 % 60, m % 1000) }
+        return l.enumerated().map { "\($0 + 1)\n\(s($1.0.start)) --> \(s($1.0.start + $1.0.length))\n\($1.1)\n" }.joined(separator: "\n")
+    }
+}
+/// Wrapping row.
+struct Flow: Layout { var gap: CGFloat = 6
+    private func run(_ w: CGFloat, _ s: Subviews) -> (CGSize, [CGPoint]) { var x: CGFloat = 0, y: CGFloat = 0, h: CGFloat = 0, p: [CGPoint] = [], m: CGFloat = 0
+        for v in s { let z = v.sizeThatFits(.unspecified); if x > 0, x + z.width > w { x = 0; y += h + gap; h = 0 }; p.append(.init(x: x, y: y)); x += z.width + gap; h = max(h, z.height); m = max(m, x) }; return (.init(width: min(w, m), height: y + h), p) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { run(proposal.width ?? 600, subviews).0 }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { for (v, p) in zip(subviews, run(b.width, subviews).1) { v.place(at: .init(x: b.minX + p.x, y: b.minY + p.y), proposal: .unspecified) } }
+}
+
+struct PlayerView: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var player: CutscenePlayer
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Color.black
+                if let s = player.status { VStack { if s.hasPrefix("loading") { Loading(text: s) } else { Text(s).font(.light(22)).foregroundStyle(.white).padding(40) } }.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { SceneView(source: player, clear: Stage.clear) }
+                if player.showText, !player.line.isEmpty { Text(player.line).font(.system(size: 22, weight: .medium)).multilineTextAlignment(.center).foregroundStyle(.white).shadow(color: .black, radius: 2, x: 1, y: 1).padding(.horizontal, 80).padding(.bottom, 26).allowsHitTesting(false) }
+                if player.free { Text("drag to look   W A S D to move   Q E down and up   shift faster   scroll sets speed").font(.plain(12)).foregroundStyle(.white).padding(8).background(Color.black.opacity(0.65)).frame(maxHeight: .infinity, alignment: .top).padding(.top, 34).allowsHitTesting(false) }
+                HStack(spacing: 14) { Round(icon: "arrow.left", help: "back") { model.stop() }; Text(player.cut.name).font(.light(26)).shadow(color: .black, radius: 3) }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.leading, 24).padding(.top, 38)
+            }.clipped()
+            HStack(spacing: 14) {
+                Round(icon: player.playing ? "pause.fill" : "play.fill", size: 42, help: player.playing ? "pause" : "play") { player.toggle() }
+                Text(player.shown.clock).monospacedDigit().frame(width: 40, alignment: .trailing)
+                Scrub(value: player.shown, total: player.duration) { player.seek($0) }
+                Text(player.duration.clock).monospacedDigit().foregroundStyle(Metro.dim)
+                Pivot(items: [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")], pick: $player.speed)
+                Rectangle().fill(Metro.faint).frame(width: 1, height: 26)
+                Pivot(items: [(false, "scene camera"), (true, "free camera")], pick: $player.free)
+                Round(icon: "captions.bubble", on: player.showText, help: "subtitles") { player.showText.toggle() }
+                Round(icon: player.silent || player.muted ? "speaker.slash" : "speaker.wave.2", on: !player.muted && !player.silent, help: player.silent ? "the game has no sound for this scene" : "sound") { player.muted.toggle() }
+            }.font(.plain(13)).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 66).background(Metro.panel).disabled(player.stage == nil)
+        }
+    }
+}
