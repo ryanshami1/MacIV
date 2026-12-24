@@ -1,4 +1,8 @@
-# MacIV
+<p align="center">
+  <img src="docs/logo.png" alt="MacIV logo" width="160">
+</p>
+
+<h1 align="center">MacIV</h1>
 
 A native macOS cutscene player, file browser and mod installer for Grand Theft Auto IV and its two episodes. It opens your own install and lets you
 
