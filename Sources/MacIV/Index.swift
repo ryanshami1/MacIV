@@ -46,7 +46,7 @@ struct GameIndex: @unchecked Sendable {
         }
         packed.sort(); var tables = [[String: FileEntry]](repeating: [:], count: packed.count); let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: packed.count) { i in let t = lib.table(packed[i]); lock.lock(); tables[i] = t; lock.unlock() }
-        var names: [UInt32: String] = [:]; for c in lib.cutscenes { names[joaat(c.name)] = c.name }     // sound archives only store name hashes
+        var names: [UInt32: String] = [:]; names = SoundNames.banks(root).mapValues { $0.lowercased() }; for c in lib.cutscenes { names[joaat(c.name)] = c.name }     // sound archives only store name hashes
         func episode(_ p: String) -> Episode { p.hasPrefix("TLAD/") ? .tlad : p.hasPrefix("TBoGT/") ? .tbogt : .iv }
         for (p, t) in zip(packed, tables) {
             if t.isEmpty { problems.append(p); continue }

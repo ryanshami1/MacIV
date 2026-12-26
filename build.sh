@@ -7,6 +7,7 @@ APP=build/MacIV.app
 mkdir -p $APP/Contents/MacOS $APP/Contents/Resources build/AppIcon.iconset
 rm -f $APP/Contents/MacOS/MacIV   # a fresh file, so a running copy is not disturbed
 cp .build/release/MacIV $APP/Contents/MacOS/MacIV
+strip -S -x $APP/Contents/MacOS/MacIV 2>/dev/null   # leaves out this Mac's folder names
 cp Resources/Info.plist $APP/Contents/Info.plist
 for s in 16 32 128 256 512; do
   sips -z $s $s Resources/logo.png --out build/AppIcon.iconset/icon_${s}x${s}.png >/dev/null

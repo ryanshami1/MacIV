@@ -24,7 +24,7 @@ enum Snapshot {
 
     /// `--snapshot <cutscene> <folder> <seconds>...`
     static func run(_ a: [String]) {
-        guard a.count > 2, let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { print("usage: --snapshot <cutscene> <folder> <seconds>..."); return }
+        guard a.count > 2, let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { print("usage: --snapshot <cutscene> <folder> <seconds>..."); return }
         let t0 = Date(), assets = Assets(lib); print(assets.world(c.episode).counts, -t0.timeIntervalSinceNow)
         let s = Stage(c, assets) { print($0, -t0.timeIntervalSinceNow) }
         print("ready", -t0.timeIntervalSinceNow, "places", s.placeCount, "missing", s.missing)
@@ -39,7 +39,7 @@ enum Snapshot {
     /// `--strip <folder> <count> <cutscene>...`: evenly spaced small frames of whole scenes.
     static func strip(_ a: [String]) {
         let wide = Int(ProcessInfo.processInfo.environment["WIDE"] ?? "") ?? 640
-        guard a.count > 2, let n = Int(a[1]), let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { return }
+        guard a.count > 2, let n = Int(a[1]), let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { return }
         let assets = Assets(lib)
         for id in a.dropFirst(2) { autoreleasepool {
             guard let c = lib.cutscenes.first(where: { $0.id == id }) else { return }
@@ -51,7 +51,7 @@ enum Snapshot {
 
     /// `--pick <cutscene> <fraction> <x> <y>...`: names the surfaces under points (0...1) of a frame, nearest first.
     static func pick(_ a: [String]) {
-        guard a.count > 3, let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
+        guard a.count > 3, let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
         let s = Stage(c, Assets(lib)), t = c.file.duration * (Double(a[1]) ?? 0); guard let cam = s.camera(t) else { return }
         let inv = cam.viewProj(aspect: 16 / 9).inverse, n = a.dropFirst(2).compactMap { Float($0) }
         for k in stride(from: 0, to: n.count - 1, by: 2) {
@@ -83,7 +83,7 @@ enum Snapshot {
 
     /// `--bone <cutscene> <model> <bone id> <first frame> <count>`: stored rotation next to the resting one.
     static func bone(_ a: [String]) {
-        guard a.count > 4, let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }), let id = Int(a[2]), let f0 = Int(a[3]), let n = Int(a[4]) else { return }
+        guard a.count > 4, let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }), let id = Int(a[2]), let f0 = Int(a[3]), let n = Int(a[4]) else { return }
         let assets = Assets(lib)
         for f in f0..<f0 + n { let t = Double(f) / 30, k = c.file.sections.lastIndex { $0.start <= t + 1e-6 } ?? 0, s = c.file.sections[k]
             guard let m = s.models.first(where: { $0.model.lowercased() == a[1].lowercased() }) else { continue }
@@ -94,7 +94,7 @@ enum Snapshot {
 
     /// `--check <cutscene> <map object> <folder>`: how far each character's face sits from rest, and the pictures an object uses.
     static func check(_ a: [String]) {
-        guard a.count > 2, let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
+        guard a.count > 2, let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
         for (i, s) in c.file.sections.enumerated() { print("section", i, "at", s.offset, "start", s.start, "removes", s.removed.map { "\($0.1) \($0.0)" }) }
         print("flags", c.file.flags)
         for (i, s) in c.file.sections.enumerated() { print("section", i, s.models.map { "\($0.id) \($0.model)" }.joined(separator: ", ")) }
@@ -112,7 +112,7 @@ enum Snapshot {
 
     /// `--rest <cutscene> <model> <png>`: a character's head in its resting pose, front and side.
     static func rest(_ a: [String]) {
-        guard a.count > 2, let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
+        guard a.count > 2, let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
         let q = c.file.sections.lazy.compactMap { s in s.models.first { $0.model.lowercased() == a[1].lowercased() }.map { s.variations[$0.id] ?? [] } }.first, g = Assets(lib).model(a[1], c.episode, variation: q ?? [])
         guard let sk = g.skeleton, let h = sk.bones.firstIndex(where: { $0.id == 1205 }) else { return }; let p = sk.bind[h].columns.3
         for (k, turn) in [Float(0), 1.2, .pi].enumerated() {
@@ -125,7 +125,7 @@ enum Snapshot {
     /// `--view <cutscene> <seconds> <png> <x> <y> <z> <look x> <look y> <look z>`: the scene from anywhere.
     static func view(_ a: [String]) {
         let n = a.dropFirst(3).compactMap { Float($0) }
-        guard n.count == 6, let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
+        guard n.count == 6, let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
         let s = Stage(c, Assets(lib)), t = Double(a[1]) ?? 0, eye = SIMD3(n[0], n[1], n[2]), d = simd_normalize(SIMD3(n[3], n[4], n[5]) - eye)
         let cam = ViewCamera(eye: eye, rotation: simd_quatf(angle: atan2(-d.x, d.y), axis: [0, 0, 1]) * simd_quatf(angle: asin(d.z), axis: [1, 0, 0]), fov: 55)
         if let i = image(width: 1280, height: 720, clear: Stage.clear, { Renderer.shared.draw($0, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }) { write(i, URL(fileURLWithPath: a[2])) }
@@ -133,7 +133,7 @@ enum Snapshot {
 
     /// `--bench <cutscene>...`: time per frame at a full-screen size, split between the processor and the graphics chip.
     static func bench(_ a: [String]) {
-        guard let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { return }
+        guard let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { return }
         let assets = Assets(lib), r = Renderer.shared, w = 2816, h = 1584
         func target(_ f: MTLPixelFormat, _ ms: Bool) -> MTLTexture { let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: h, mipmapped: false); d.usage = .renderTarget; d.storageMode = ms ? .memoryless : .private; if ms { d.textureType = .type2DMultisample; d.sampleCount = Renderer.samples }; return r.device.makeTexture(descriptor: d)! }
         let out = target(Renderer.colorFormat, false), color = target(Renderer.colorFormat, true), depth = target(.depth32Float, true)
@@ -152,7 +152,7 @@ enum Snapshot {
 
     /// `--motion <cutscene>...`: looks for limbs that snap, freeze or lack animation.
     static func motion(_ a: [String]) {
-        guard let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { return }
+        guard let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { return }
         let assets = Assets(lib)
         for id in a { guard let c = lib.cutscenes.first(where: { $0.id == id }) else { continue }
             let s = Stage(c, assets, surroundings: false), n = Int(c.file.duration * 30); var last: [Int: [simd_quatf]] = [:], lastCam: ViewCamera?, snaps: [String: [(Int, Float)]] = [:], moved: [String: Float] = [:]

@@ -7,10 +7,17 @@ final class Assets: @unchecked Sendable {
     let lib: GameLibrary, gpu = Renderer.shared
     private var models: [String: GPUModel] = [:], textures: [String: [UInt32: MTLTexture]] = [:], names: [String: [String]] = [:]
     private let lock = NSLock()
+    /// When each model and picture was last wanted, so a long flight can let go of what it left behind.
+    private var used: [String: Int] = [:], round = 0
     private var worlds: [Episode: World] = [:]
     private let worldLock = NSLock()
     func world(_ e: Episode) -> World { worldLock.lock(); defer { worldLock.unlock() }; if let w = worlds[e] { return w }; let w = World(lib, e); worlds[e] = w; return w }
     init(_ l: GameLibrary) { lib = l }
+    private let gmodLock = NSLock(); private var gmodFiles: Gmod?
+    /// Garry's Mod's files on this Mac, listed the first time they're wanted.
+    var gmod: Gmod { gmodLock.lock(); defer { gmodLock.unlock() }; if let g = gmodFiles { return g }; let g = Gmod(); gmodFiles = g; return g }
+    /// Looks again, after an import.
+    func forgetGmod() { gmodLock.lock(); gmodFiles = nil; gmodLock.unlock() }
 
     static let slots = ["head", "uppr", "lowr", "suse", "hand", "feet", "jack", "hair", "sus2", "teef", "face"]
 
@@ -21,7 +28,7 @@ final class Assets: @unchecked Sendable {
     private func upload(_ t: [UInt32: TextureData]) -> [UInt32: MTLTexture] { t.compactMapValues { gpu.texture($0) } }
     /// A texture dictionary file, plus the names inside it.
     private func dictionary(_ key: String, _ entry: () -> FileEntry?) -> [UInt32: MTLTexture] {
-        cached({ textures[key] }, { textures[key] = $0 }) {
+        cached({ if textures[key] != nil { used[key] = round }; return textures[key] }, { textures[key] = $0; used[key] = round }) {
             guard let e = entry(), let r = Resource(e.load()) else { return [:] }
             let t = Models.textures(r); lock.lock(); names[key] = t.values.map(\.name); lock.unlock(); return upload(t)
         }
@@ -32,15 +39,15 @@ final class Assets: @unchecked Sendable {
         for m in meshes { for v in m.vertices { let p = SIMD3(v.px, v.py, v.pz); lo = min(lo, p); hi = max(hi, p) }
             if m.material.textures[Material.diffuse] == "", !m.material.shader.contains("vehicle") { continue }     // helper geometry with no picture
             if let x = gpu.mesh(m, lookup: look, paint: paint, world: world) { g.meshes.append(x) } }
-        if hi.x >= lo.x { g.center = (g.meshes.isEmpty ? .zero : (lo + hi) / 2); g.radius = max(0.1, simd_length(hi - lo) / 2) }
+        if hi.x >= lo.x { g.center = (g.meshes.isEmpty ? .zero : (lo + hi) / 2); g.size = hi - lo; g.radius = max(0.1, simd_length(hi - lo) / 2) }
     }
 
-    func model(_ name: String, _ e: Episode, variation: [(slot: Int, drawable: Int, texture: Int)] = [], paint: [Int] = [], worn: [(slot: Int, index: Int)] = []) -> GPUModel {
-        let n = name.lowercased(), key = "\(worn.map { "\($0.slot):\($0.index)" })\(e.rawValue)\(n)|\(variation.map { "\($0.slot),\($0.drawable),\($0.texture)" }.joined(separator: ";"))|\(paint)"
+    func model(_ name: String, _ e: Episode, variation: [(slot: Int, drawable: Int, texture: Int)] = [], paint: [Int] = [], worn: [(slot: Int, index: Int)] = [], level: Int = 0) -> GPUModel {
+        let n = name.lowercased(), key = "\(level)\(worn.map { "\($0.slot):\($0.index)" })\(e.rawValue)\(n)|\(variation.map { "\($0.slot),\($0.drawable),\($0.texture)" }.joined(separator: ";"))|\(paint)"
         return cached({ models[key] }, { $0.name = n; models[key] = $0 }) {
             if n == "player" { return player(e, variation) }
-            if let w = lib.find(n + ".wdd", e) { let g = ped(n, w, e, variation); wear(worn, n, e, g); return g }
-            if let f = lib.find(n + ".wft", e) { return vehicle(n, f, e, paint) }
+            if let w = lib.find(n + ".wdd", e) { let g = ped(n, w, e, variation, level); wear(worn, n, e, g); return g }
+            if let f = lib.find(n + ".wft", e) { return vehicle(n, f, e, paint, level) }
             return lib.find(n + ".wdr", e).map { prop(n, $0) { self.lib.find(n + ".wtd", e) } } ?? GPUModel()
         }
     }
@@ -61,7 +68,7 @@ final class Assets: @unchecked Sendable {
     /// A few files disagree on the last part of a name: head_diff_000_a_uni is stored as head_diff_000_a_whi.
     private func kin(_ name: String, _ among: [String]) -> String? { let p = name.split(separator: "_"); return p.count == 5 ? among.first { $0.hasPrefix(p.dropLast().joined(separator: "_") + "_") } : nil }
 
-    private func ped(_ n: String, _ f: FileEntry, _ e: Episode, _ variation: [(slot: Int, drawable: Int, texture: Int)]) -> GPUModel {
+    private func ped(_ n: String, _ f: FileEntry, _ e: Episode, _ variation: [(slot: Int, drawable: Int, texture: Int)], _ level: Int) -> GPUModel {
         let g = GPUModel(); guard let r = Resource(f.load()) else { return g }
         if let w = lib.find(n + ".wft", e), let s = Resource(w.load()), let d = s.ptr(0xB4) { g.skeleton = Models.skeleton(s, d) }
         let parts = Dictionary(r.dictionary, uniquingKeysWith: { a, _ in a }), tex = dictionary("ped:\(e.rawValue)\(n)") { lib.find(n + ".wtd", e) }
@@ -72,7 +79,7 @@ final class Assets: @unchecked Sendable {
             // A choice the model doesn't have must not leave someone without a head, chest or legs.
             guard let d = part(v?.drawable ?? 0) ?? (i < 3 ? part(0) : nil) else { continue }
             let own = upload(Models.embedded(r, d))
-            finish(g, Models.meshes(r, d)) { t in let q = self.variant(t, v?.texture ?? 0, among: all); return own[joaat(q)] ?? tex[joaat(q)] ?? tex[joaat(t)] ?? self.kin(t, all).flatMap { tex[joaat($0)] } }
+            finish(g, Models.meshes(r, d, level: level)) { t in let q = self.variant(t, v?.texture ?? 0, among: all); return own[joaat(q)] ?? tex[joaat(q)] ?? tex[joaat(t)] ?? self.kin(t, all).flatMap { tex[joaat($0)] } }
         }
         g.center = [0, 0, 0]; g.radius = 1.1; return g
     }
@@ -106,7 +113,7 @@ final class Assets: @unchecked Sendable {
         g.center = [0, 0, 0]; g.radius = 1.1; return g
     }
 
-    private func vehicle(_ n: String, _ f: FileEntry, _ e: Episode, _ paint: [Int]) -> GPUModel {
+    private func vehicle(_ n: String, _ f: FileEntry, _ e: Episode, _ paint: [Int], _ level: Int) -> GPUModel {
         let g = GPUModel(); guard let r = Resource(f.load()), let d = r.ptr(0xB4) else { return g }
         g.skeleton = Models.skeleton(r, d)
         var chain = [n], c = n; while let p = lib.txdParent(c), chain.count < 6 { chain.append(p); c = p }
@@ -114,13 +121,13 @@ final class Assets: @unchecked Sendable {
         let own = upload(Models.embedded(r, d)), dicts = chain.map { q in dictionary("veh:\(e.rawValue)\(q)") { lib.find(q + ".wtd", e) } }
         let look: (String) -> MTLTexture? = { t in own[joaat(t)] ?? dicts.lazy.compactMap { $0[joaat(t)] }.first }
         let cols = (paint.isEmpty ? [1, 1] : paint).map { lib.carColors.indices.contains($0) ? lib.carColors[$0] : SIMD3<Float>(repeating: 0.5) }
-        let mats = Models.materials(r, d); finish(g, Models.meshes(r, d), paint: cols, look)
+        let mats = Models.materials(r, d); finish(g, Models.meshes(r, d, level: level), paint: cols, look)
         if let kids = r.ptr(0xD4), let sk = g.skeleton {
             for i in 0..<Int(r.v.u8(0x1F3)) {
                 guard let k = r.ptr(kids + 4 * i) else { continue }
                 let bone = r.v.short(k + 14); guard let idx = sk.bones.firstIndex(where: { _ in true }).map({ _ in bone }), idx < sk.bones.count, sk.bones[idx].name.lowercased().hasPrefix("wheel") else { continue }
                 g.wheelBones.append(idx)
-                if g.wheel.isEmpty, let q = r.ptr(k + 0x90) { g.wheel = Models.meshes(r, q, inherit: mats).compactMap { gpu.mesh($0, lookup: look, paint: cols) } }
+                if g.wheel.isEmpty, let q = r.ptr(k + 0x90) { g.wheel = Models.meshes(r, q, inherit: mats, level: level).compactMap { gpu.mesh($0, lookup: look, paint: cols) } }
             }
         }
         return g
@@ -135,13 +142,14 @@ final class Assets: @unchecked Sendable {
     }
     func mapModel(_ o: MapObject, _ e: Episode = .iv) -> GPUModel {
         let world = world(e), key = "map:\(e.rawValue)" + o.name
-        return cached({ models[key] }, { models[key] = $0 }) {
-            let g = GPUModel(); g.name = o.name
+        return cached({ if models[key] != nil { used[key] = round }; return models[key] }, { models[key] = $0; used[key] = round }) {
+            let g = GPUModel(); g.name = o.name; g.hours = o.hours
             if let d = o.dictionary, let f = world.files[d + ".wdd"], let r = Resource(f.load()), let at = r.dictionary.first(where: { $0.0 == joaat(o.name) })?.1 {
-                let own = upload(Models.embedded(r, at)), sk = Models.skeleton(r, at); finish(g, Models.meshes(r, at).map { sk?.placed($0) ?? $0 }, world: true) { own[joaat($0)] ?? self.mapTexture(o.txd, joaat($0), e, world) }
+                let own = upload(Models.embedded(r, at)), sk = Models.skeleton(r, at); g.lamps = Models.lamps(r, at); finish(g, Models.meshes(r, at).map { sk?.placed($0) ?? $0 }, world: true) { own[joaat($0)] ?? self.mapTexture(o.txd, joaat($0), e, world) }
             } else if let f = world.files[o.name + ".wdr"] ?? world.files[o.name + ".wft"], let r = Resource(f.load()) {
                 let at = f.size > 0 && r.type == 112 ? r.ptr(0xB4) ?? 0 : 0, own = upload(Models.embedded(r, at))
-                g.skeleton = Models.skeleton(r, at); finish(g, Models.meshes(r, at).map { g.skeleton?.placed($0) ?? $0 }, world: true) { own[joaat($0)] ?? self.mapTexture(o.txd, joaat($0), e, world) }
+                g.skeleton = Models.skeleton(r, at); g.lamps = Models.lamps(r, at); var parts = Models.meshes(r, at); if at > 0, parts.isEmpty { parts = Models.pieces(r, at) }; if at > 0 { g.lamps += Models.pieceLamps(r, g.skeleton) }
+                finish(g, parts.map { g.skeleton?.placed($0) ?? $0 }, world: true) { own[joaat($0)] ?? self.mapTexture(o.txd, joaat($0), e, world) }
             }
             return g
         }
@@ -155,5 +163,35 @@ final class Assets: @unchecked Sendable {
             if let b = gpu.device.makeBuffer(bytes: at, length: at.count * 64) { l.lock(); out[i] = StaticBatch(model: g, buffer: b, count: at.count); l.unlock() }
         } }
         return out.compactMap { $0 }
+    }
+
+    /// The city around one point: detailed nearby, stand-ins out to `far`, and the lamps.
+    func city(_ eye: SIMD3<Float>, _ e: Episode, radius: Float, far: Float) -> (batches: [StaticBatch], lamps: LampGrid) {
+        lock.lock(); round += 1; lock.unlock()
+        var groups: [String: (MapObject, [simd_float4x4])] = [:], inside = Set<String>()
+        for i in world(e).around([eye], radius: radius, far: far, removing: []) { if i.indoors { inside.insert(i.object.name) }; groups[i.object.name, default: (i.object, [])].1.append(i.transform) }
+        let list = groups.sorted { $0.key < $1.key }.map(\.value); var out = [StaticBatch?](repeating: nil, count: list.count), lamps: [CityLightU] = []; let l = NSLock()
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in autoreleasepool {
+            let (o, at) = list[i], g = self.mapModel(o, e), b = g.meshes.isEmpty ? nil : gpu.device.makeBuffer(bytes: at, length: at.count * 64).map { StaticBatch(model: g, buffer: $0, count: at.count) }
+            let lit = g.lamps.isEmpty ? [] : at.flatMap { m in g.lamps.compactMap { $0.placed(m, always: inside.contains(o.name)) } }
+            l.lock(); out[i] = b; lamps += lit; l.unlock()
+        } }
+        trim(); return (out.compactMap { $0 }, LampGrid(lamps, around: eye))
+    }
+    /// Forgets a model that isn't on the street any more.
+    func letGo(_ g: GPUModel) { lock.lock(); for (k, v) in models where v === g { models[k] = nil }; lock.unlock() }
+    /// Lets go of map models and pictures not wanted lately, once there are a lot of them.
+    private func trim() {
+        lock.lock(); defer { lock.unlock() }; let size = gpu.device.currentAllocatedSize; guard size > 1_600_000_000 else { return }
+        let keep = size > 2_800_000_000 ? 1 : 4
+        for (k, n) in used where k.hasPrefix("map:") && n < round - keep { models[k] = nil; textures[k] = nil; names[k] = nil; used[k] = nil }
+    }
+}
+extension Lamp {
+    func placed(_ m: simd_float4x4, always: Bool = false) -> CityLightU? {
+        let p = m * SIMD4<Float>(at, 1), d = m * SIMD4<Float>(aim, 0), n = simd_normalize(SIMD3(d.x, d.y, d.z))
+        // Traffic lights hold all three colours; the shader lights the one whose turn it is, from a code: street, then colour.
+        if signal { let k = color.x > 0.9 && color.y < 0.1 ? 0 : color.y > 0.9 && color.x < 0.1 ? 2 : 1; return CityLightU(at: .init(p.x, p.y, p.z, range), color: .init(color * power, max(0.05, min(3, corona)) + Float(1000 * (1 + k + (abs(n.x) > abs(n.y) ? 3 : 0)))), aim: .init(n, spot ? cos(cone * .pi / 180) : 2)) }
+        return CityLightU(at: .init(p.x, p.y, p.z, range), color: .init(color * power, max(0, min(3, corona)) + (always ? 100 : 0)), aim: .init(n, spot ? cos(cone * .pi / 180) : 2))
     }
 }

@@ -4,7 +4,7 @@ import simd
 /// Command-line check of every cutscene: `MacIV --survey [name]`.
 enum Survey {
     static func run(_ a: [String]) {
-        guard let root = GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first else { print("game not found"); return }
+        guard let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first else { print("game not found"); return }
         do {
             let t0 = Date(), lib = try GameLibrary(root: root)
             print("\(lib.cutscenes.count) cutscenes in \(String(format: "%.2f", -t0.timeIntervalSinceNow)) s, \(lib.carColors.count) paint colours")

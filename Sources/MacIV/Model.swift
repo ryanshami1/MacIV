@@ -11,6 +11,9 @@ struct Bone { let name: String; let id: Int; let parent: Int; let pos: SIMD3<Flo
 
 final class Skeleton: @unchecked Sendable {
     let bones: [Bone], bind: [simd_float4x4], inverseBind: [simd_float4x4]
+    /// Set when the skeleton comes from another game and moves like one of this game's.
+    let borrowed: Borrowed?
+    init(_ bones: [Bone], _ bind: [simd_float4x4], _ borrowed: Borrowed?) { self.bones = bones; self.bind = bind; inverseBind = bind.map(\.inverse); helpers = []; self.borrowed = borrowed }
     init?(_ r: Resource, _ s: Int?) {
         guard let s, let b = r.ptr(s) else { return nil }
         let v = r.v; var bones: [Bone] = []
@@ -22,7 +25,7 @@ final class Skeleton: @unchecked Sendable {
         guard !bones.isEmpty else { return nil }
         var g: [simd_float4x4] = []
         for b in bones { let l = trs(b.pos, b.rot); g.append(b.parent >= 0 ? g[b.parent] * l : l) }
-        self.bones = bones; bind = g; inverseBind = g.map(\.inverse)
+        self.bones = bones; bind = g; inverseBind = g.map(\.inverse); borrowed = nil
         // The animations leave out the helper bones that shape shoulders, sleeves and calves, so they are worked out here.
         // They hang off the bone above the limb they follow, so each is tied to that limb's own frame instead.
         let at = Dictionary(bones.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -52,16 +55,45 @@ final class Skeleton: @unchecked Sendable {
         return o
     }
     /// Model-space bone matrices for one or more clips (body first, then face).
-    func pose(_ clips: [AnimClip], _ t: Float) -> [simd_float4x4] {
+    /// `upper` plays another clip from the chest up, for talking on the phone while walking.
+    /// `from` is what the body did before, with how much of it is left. `limbs` are turned by hand, with how much that counts.
+    func pose(_ clips: [AnimClip], _ t: Float, upper: (AnimClip, Float)? = nil, from: ([AnimClip], Float, (AnimClip, Float)?, Float)? = nil, limbs: [String: (simd_quatf, Float)] = [:], face: [(AnimClip, Float, Float)] = []) -> [simd_float4x4] {
+        if let b = borrowed { let d = b.donor.pose(clips, t, upper: upper, from: from, limbs: limbs); if !limbs.isEmpty || keepsDriven { driven = d }; return b.pose(d) }
+        let old = from.map { locals($0.0, $0.1, $0.2) }, now = locals(clips, t, upper)
         var g: [simd_float4x4] = [], turn: [simd_quatf] = []; g.reserveCapacity(bones.count); turn.reserveCapacity(bones.count)
-        for b in bones {
-            var p = b.pos, q = b.rot
+        for (i, b) in bones.enumerated() {
+            var (p, q) = now[i]; if let o = old?[i], let w = from?.3 { p += (o.0 - p) * w; q = simd_slerp(q, o.1, w) }; if !face.isEmpty, inFace[i] { express(b, face, &p, &q) }; if !limbs.isEmpty, let l = limbs[b.name] { q = l.1 >= 1 ? l.0 : simd_slerp(q, l.0, l.1) }
+            turn.append(q); let l = trs(p, q); g.append(b.parent >= 0 ? g[b.parent] * l : l)
+        }
+        return help(&g, turn)
+    }
+    /// The bones of the face: everything that hangs off the head.
+    private lazy var inFace: [Bool] = { var f = [Bool](repeating: false, count: bones.count); for (i, b) in bones.enumerated() where b.parent >= 0 { f[i] = f[b.parent] || bones[b.parent].name == "Char_Head" }; return f }()
+    /// Main characters have a finer face than people in the street.
+    lazy var fineFace: Bool = bones.contains { $0.id == 43283 }
+    /// Mixes face clips by weight, on top of what the face does already.
+    private func express(_ b: Bone, _ face: [(AnimClip, Float, Float)], _ p: inout SIMD3<Float>, _ q: inout simd_quatf) {
+        var dp = SIMD3<Float>(), dq = SIMD4<Float>(), wp: Float = 0, wq: Float = 0
+        for (c, t, w) in face where w > 0.001 { if let x = c.vector(t, Track.position, b.id) { dp += x * w; wp += w }; if let x = c.rotation(t, Track.rotation, b.id) { let v = simd_dot(x.vector, q.vector) < 0 ? -x.vector : x.vector; dq += v * w; wq += w } }
+        if wp > 0.001 { p += (dp / wp - p) * min(1, wp) }; if wq > 0.001, simd_length(dq) > 1e-4 { q = simd_slerp(q, simd_quatf(vector: simd_normalize(dq)), min(1, wq)) }
+    }
+    /// For a borrowed skeleton: the last pose of the one that drives it, kept while someone is being posed.
+    private(set) var driven: [simd_float4x4]?; var keepsDriven = false
+    private func locals(_ clips: [AnimClip], _ t: Float, _ upper: (AnimClip, Float)?) -> [(SIMD3<Float>, simd_quatf)] {
+        var high = [Bool](repeating: false, count: upper == nil ? 0 : bones.count)
+        var out: [(SIMD3<Float>, simd_quatf)] = []; out.reserveCapacity(bones.count)
+        for (i, b) in bones.enumerated() {
+            var p = b.pos, q = b.rot, clips = clips, t = t
+            if let u = upper { high[i] = b.parent >= 0 && high[b.parent] || b.name == "Char_Neck" || b.name == "Char_L_Clavicle" || b.name == "Char_R_Clavicle"; if high[i] { clips = [u.0]; t = u.1 } }
             for c in clips {
                 if let x = c.vector(t, Track.position, b.id) { p = x }
                 if let x = c.rotation(t, Track.rotation, b.id) { q = x }
             }
-            turn.append(q); let l = trs(p, q); g.append(b.parent >= 0 ? g[b.parent] * l : l)
+            out.append((p, q))
         }
+        return out
+    }
+    private func help(_ g: inout [simd_float4x4], _ turn: [simd_quatf]) -> [simd_float4x4] {
         for h in helpers {
             if let e = h.end {      // follows the limb rigidly, plus a share of the hand's (or foot's) roll
                 let a = Self.split(bones[e].rot.inverse * turn[e]).angle
@@ -127,10 +159,20 @@ enum Models {
         }
     }
 
+    /// Lampposts, traffic lights, bins and other things that break are stored in pieces, one per bone.
+    static func pieces(_ r: Resource, _ d: Int) -> [Mesh] {
+        guard let kids = r.ptr(0xD4) else { return [] }; let mats = materials(r, d)
+        return (0..<Int(r.v.u8(0x1F3))).flatMap { i -> [Mesh] in
+            guard let k = r.ptr(kids + 4 * i), let q = r.ptr(k + 0x90) else { return [] }
+            return meshes(r, q, inherit: mats).map { var m = $0; m.bone = r.v.short(k + 14); return m }
+        }
+    }
+
     /// Reads the most detailed level of a drawable.
-    static func meshes(_ r: Resource, _ d: Int, inherit: [Material] = []) -> [Mesh] {
+    /// `level` 1 and up ask for a simpler version, for things far away.
+    static func meshes(_ r: Resource, _ d: Int, inherit: [Material] = [], level: Int = 0) -> [Mesh] {
         var mats = materials(r, d); if mats.isEmpty { mats = inherit }
-        guard let lod = (0..<4).lazy.compactMap({ r.ptr(d + 0x40 + 4 * $0) }).first(where: { !r.list($0).isEmpty }) else { return [] }
+        let lods = (0..<4).compactMap({ r.ptr(d + 0x40 + 4 * $0) }).filter({ !r.list($0).isEmpty }); guard !lods.isEmpty else { return [] }; let lod = lods[min(level, lods.count - 1)]
         let v = r.v; var out: [Mesh] = []
         for m in r.list(lod) {
             let skinned = v.u8(m + 0x15) == 1, bone = Int(v.u8(m + 0x17)), map = r.ptr(m + 0x10)

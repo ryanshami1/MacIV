@@ -2,10 +2,10 @@ import SwiftUI
 
 /// The menu bar: one menu per page, plus the player's controls.
 struct Menus: Commands {
-    static let titles = ["Start", "Cutscenes", "Files", "Mods", "Controls"]
+    static let titles = ["Start", "Cutscenes", "Missions", "Sandbox", "Files", "Mods", "Controls"]
     @ObservedObject var model: AppModel
     private var ready: Bool { if case .ready = model.phase { return true }; return false }
-    private func go(_ p: Page) { model.stop(); model.page = p }
+    private func go(_ p: Page) { model.stop(); model.closeSandbox(); if p == .sandbox { model.enterSandbox() } else { model.page = p } }
     var body: some Commands {
         CommandMenu("Start") {
             Button("Go to Start") { go(.start) }.keyboardShortcut("1").disabled(!ready)
@@ -17,10 +17,19 @@ struct Menus: Commands {
             Divider()
             ForEach(Episode.allCases, id: \.self) { e in Button(["GTA IV", "The Lost and Damned", "The Ballad of Gay Tony"][Episode.allCases.firstIndex(of: e)!]) { model.episode = e; go(.cutscenes) }.disabled(!ready) }
         }
-        CommandMenu("Files") {
-            Button("All Files") { model.stop(); model.browse(nil) }.keyboardShortcut("3").disabled(!ready)
+        CommandMenu("Missions") {
+            Button("All Missions") { go(.missions) }.keyboardShortcut("5").disabled(!ready)
             Divider()
-            ForEach(Kind.allCases, id: \.self) { k in Button(k.title.capitalized) { model.stop(); model.browse(k) }.disabled(!ready) }
+            ForEach(Episode.allCases, id: \.self) { e in Button(["GTA IV", "The Lost and Damned", "The Ballad of Gay Tony"][Episode.allCases.firstIndex(of: e)!]) { model.story = e; go(.missions) }.disabled(!ready) }
+        }
+        CommandMenu("Sandbox") {
+            Button("Open the Sandbox") { if model.sandbox == nil { go(.sandbox) } }.keyboardShortcut("6").disabled(!ready)
+            if let s = model.sandbox { Divider(); SandboxMenu(stage: s); Divider(); Button("Leave the Sandbox") { model.leaveSandbox() } }
+        }
+        CommandMenu("Files") {
+            Button("All Files") { model.stop(); model.closeSandbox(); model.browse(nil) }.keyboardShortcut("3").disabled(!ready)
+            Divider()
+            ForEach(Kind.allCases, id: \.self) { k in Button(k.title.capitalized) { model.stop(); model.closeSandbox(); model.browse(k) }.disabled(!ready) }
         }
         CommandMenu("Mods") {
             Button("Installed Mods and Changes") { go(.mods) }.keyboardShortcut("4").disabled(!ready)
@@ -51,5 +60,22 @@ private struct PlayerMenu: View {
         Toggle("Free Camera", isOn: $player.free).keyboardShortcut("c", modifiers: [])
         Toggle("Subtitles", isOn: $player.showText).keyboardShortcut("s")
         Toggle("Sound", isOn: Binding { !player.muted } set: { player.muted = !$0 }).keyboardShortcut("m", modifiers: [.command, .shift])
+    }
+}
+
+private struct SandboxMenu: View {
+    @ObservedObject var stage: SandboxStage
+    var body: some View {
+        Toggle("Walk", isOn: $stage.walking)
+        Toggle("Let Time Pass", isOn: $stage.flowing)
+        Toggle("Traffic and People", isOn: $stage.alive)
+        Toggle("Shadows and Reflections", isOn: $stage.effects)
+        Picker("Weather", selection: $stage.weather) { ForEach(Weather.allCases) { Text($0.title.capitalized).tag($0) } }
+        Divider()
+        if stage.film == nil { Button("New Scene") { stage.open(nil) }.keyboardShortcut("n") } else { Button("Play or Pause Scene") { stage.play() }; Button("Camera Here") { stage.shoot() }.keyboardShortcut("k"); Button("Save Scene as Video…") { stage.exportFilm() }; Button("Finish Scene") { stage.closeFilm() } }
+        Divider()
+        Button("Copy Selected") { stage.copy() }.keyboardShortcut("d").disabled(stage.chosen == nil)
+        Button("Remove Selected") { stage.remove() }.disabled(stage.chosen == nil)
+        Button("Undo") { stage.undoLast() }
     }
 }

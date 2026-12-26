@@ -4,7 +4,7 @@ import simd
 
 /// Command-line checks that render or export, without opening a window.
 enum Audit {
-    private static func library() -> GameLibrary? { GameLibrary.bundledGuess.compactMap(GameLibrary.locate).first.flatMap { try? GameLibrary(root: $0) } }
+    private static func library() -> GameLibrary? { GameLibrary.guesses().compactMap(GameLibrary.locate).first.flatMap { try? GameLibrary(root: $0) } }
 
     /// `--audit <folder> <part> <parts>`: renders six frames of every cutscene and prints anything that looks wrong.
     static func run(_ a: [String]) {

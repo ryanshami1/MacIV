@@ -22,9 +22,10 @@ final class GameLibrary: @unchecked Sendable {
     private var txdParents: [String: String] = [:]
     let carColors: [SIMD3<Float>]
 
-    static let bundledGuess: [URL] = {
+    /// Where the game usually is: Steam's folder, CrossOver bottles and Sikarugir wrappers.
+    static func guesses(remembered: Bool = true) -> [URL] {
         var out: [URL] = []
-        if let p = UserDefaults(suiteName: "io.github.awis13.liberty-pro-max")?.string(forKey: "GameFolder") { out.append(URL(fileURLWithPath: p)) }
+        if remembered, let p = UserDefaults(suiteName: "io.github.awis13.liberty-pro-max")?.string(forKey: "GameFolder") { out.append(URL(fileURLWithPath: p)) }
         let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         let steam = "steamapps/common/Grand Theft Auto IV/GTAIV"
         out.append(support.appendingPathComponent("Steam/" + steam))
@@ -32,8 +33,13 @@ final class GameLibrary: @unchecked Sendable {
         for b in (try? FileManager.default.contentsOfDirectory(at: bottles, includingPropertiesForKeys: nil)) ?? [] {
             out.append(b.appendingPathComponent("drive_c/Program Files (x86)/Steam/" + steam))
         }
+        for home in [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Sikarugir"), URL(fileURLWithPath: "/Applications/Sikarugir")] {
+            for w in (try? FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] where w.pathExtension == "app" {
+                out.append(w.appendingPathComponent("Contents/drive_c/Program Files (x86)/Steam/" + steam))
+            }
+        }
         return out
-    }()
+    }
     static func looksRight(_ u: URL) -> Bool {
         ["GTAIV.exe", "pc/anim/cuts.img"].allSatisfy { FileManager.default.fileExists(atPath: u.appendingPathComponent($0).path) }
     }
@@ -140,6 +146,9 @@ final class GameLibrary: @unchecked Sendable {
         let t = text[c.episode]?.lines(c.file.textBlock) ?? [:], b = text[.iv]?.lines(c.file.textBlock) ?? [:]
         return c.file.subtitles.compactMap { s in (t[joaat(s.key)] ?? b[joaat(s.key)] ?? text[c.episode]?.find(joaat(s.key)) ?? text[.iv]?.find(joaat(s.key))).map { (s, $0) } }
     }
+
+    /// A line of the game's own text by its label.
+    func words(_ label: String, _ e: Episode = .iv) -> String? { let h = joaat(label); return text[e]?.find(h) ?? text[.iv]?.find(h) }
 
     // MARK: animation
 

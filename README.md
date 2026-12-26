@@ -4,9 +4,15 @@
 
 <h1 align="center">MacIV</h1>
 
+<p align="center"><a href="https://ryanshami1.github.io/MacIV/">Website</a> · <a href="https://github.com/ryanshami1/MacIV/releases/latest">Download</a></p>
+
 A native macOS cutscene player, file browser and mod installer for Grand Theft Auto IV and its two episodes. It opens your own install and lets you
 
 - **play all the cutscenes in 3D**, with the original camera, characters, facial animation, lights, sound and subtitles, or fly around with a free camera
+- **walk and fly around Liberty City** with traffic, people, weather and time of day, and put in cars, people and objects (see [Sandbox](#sandbox))
+- **make your own cutscenes** and save them as video
+- **look through the missions** of all three stories, watch their cutscenes and visit where they happen
+- **play a mission or cutscene in the real game**, and **build your own missions**, with Liberty Pro Max (see [Playing in the game](#playing-in-the-game))
 - **browse every archive** (IMG and RPF) and search all the files
 - **preview** models, textures, animations, sound banks, music and speech, text tables and data files
 - **install mods** from folders, `.zip`, `.rar`, `.7z` and OpenIV `.oiv` packages, with an undo for everything (see [Mod support](#mod-support))
@@ -22,25 +28,82 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
   <img src="docs/cutscene-bu04.webp" alt="The cutscene bu04_ba" width="49%">
   <img src="docs/files.webp" alt="Previewing an animation" width="49%">
   <img src="docs/mods.webp" alt="The Mods page" width="49%">
+  <img src="docs/sandbox.webp" alt="The sandbox" width="49%">
+  <img src="docs/missions.webp" alt="Making a mission" width="49%">
 </p>
 
 MacIV only reads the game until you turn on edit mode.
 
+**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
+
 ## Requirements
 
-- macOS 14 or later
-- Xcode or the command line tools, to build it
-- a copy of Grand Theft Auto IV for Windows (The Complete Edition), for example installed through CrossOver
+- a Mac with Apple silicon and macOS 15 or later
+- your own copy of Grand Theft Auto IV for Windows (The Complete Edition)
+- Liberty Pro Max. MacIV doesn't start without it.
+- Xcode or the command line tools, only to build MacIV yourself
 
 No game files are included here. The archive key isn't included either: MacIV finds it inside your own `GTAIV.exe` and remembers only where it was.
 
-## Build
+## Setting up
 
-```bash
-./build.sh
-```
+You need three things: the game's files, their 1.0.8.0 version, and Liberty Pro Max. MacIV shows the same steps when you first open it and puts a green check on the ones that are done.
 
-That makes `build/MacIV.app`. It looks for the game in Steam's folder and in CrossOver bottles; otherwise choose the folder that has `GTAIV.exe` in it.
+![The page at first start](docs/setup.webp)
+
+### 1. Get the game files
+
+You need to own the game, for example on Steam. It has no Mac version there, so use one of these to download the Windows files. You don't have to play it there.
+
+**With CrossOver (free 14-day trial)**
+
+1. Download the trial from [CodeWeavers](https://www.codeweavers.com/crossover/download-now) and open it. Choose *Try Now*.
+2. Press *Install*, search for Steam and install it.
+3. Sign in to Steam there and install Grand Theft Auto IV.
+4. When the download is done, quit Steam. The files stay after the trial ends, as long as you don't delete the bottle. They are in
+
+   `~/Library/Application Support/CrossOver/Bottles/<bottle>/drive_c/Program Files (x86)/Steam/steamapps/common/Grand Theft Auto IV/GTAIV`
+
+**With Sikarugir (free)**
+
+1. Install [Homebrew](https://brew.sh), then Sikarugir with the commands on [its GitHub page](https://github.com/Sikarugir-App/Sikarugir). Its makers warn that sikarugir.com is not theirs, so stay away from that site.
+2. Open Sikarugir Creator, download an engine and create a new blank wrapper. It is saved in `~/Applications/Sikarugir`.
+3. Download [Steam for Windows](https://store.steampowered.com/about/). In the wrapper, choose *Install Software* and pick `SteamSetup.exe`.
+4. Set the wrapper's program to `C:\Program Files (x86)\Steam\steam.exe`, open it, sign in and install Grand Theft Auto IV.
+5. When the download is done, quit Steam and keep the wrapper. The files are in
+
+   `~/Applications/Sikarugir/<wrapper>.app/Contents/drive_c/Program Files (x86)/Steam/steamapps/common/Grand Theft Auto IV/GTAIV`
+
+To open one of these folders, press ⇧⌘G in Finder and paste the path with your own bottle or wrapper name.
+
+### 2. Downgrade the game to 1.0.8.0
+
+Steam gives you a newer version that Liberty Pro Max can't use. Zolika's zip puts the right one back.
+
+1. On [Zolika's downgrade page](https://zolika1351.pages.dev/mods/ivside/downgrading), go to *Manual method* and press *Download the downgrade archive* (not the 1.0.7.0 one further down).
+2. Open the zip in Finder to unpack it.
+3. Open the game folder: the one with `GTAIV.exe` in it.
+4. Drag everything from the unpacked folder into the game folder and choose *Replace*. You can skip running `vcredist_x86.exe` and the game itself: that is only for Windows.
+5. Don't let Steam update or verify the game afterwards, or do this step again.
+
+MacIV's setup page shows a check mark when it is right. To check it yourself, run `shasum -a 256 GTAIV.exe` in the game folder. It should print `3d90e7c516fa450ca002e5031e62c0f66b404590f33e6cc9793b0da4fffbfd0f`.
+
+### 3. Install Liberty Pro Max
+
+[Liberty Pro Max](https://github.com/Awis13/liberty-pro-max) is a separate, free project by Awis13. It turns your own copy of the game into a Mac app.
+
+1. Download *Liberty Pro Max Builder* from [its releases](https://github.com/Awis13/liberty-pro-max/releases) and open it. If macOS blocks it, go to System Settings › Privacy & Security and press *Open Anyway*.
+2. Drop the downgraded game folder on it. If it asks for Apple's command line tools, install them with its button.
+3. Press *Build Liberty Pro Max* and wait 5 to 20 minutes. It ends up in Applications.
+
+If a step looks different, follow [its own guide](https://github.com/Awis13/liberty-pro-max/blob/main/docs/install-mac.md).
+
+### 4. Open MacIV
+
+1. Download MacIV from [Releases](https://github.com/ryanshami1/MacIV/releases), unpack it and move it to Applications.
+2. Open it. If macOS blocks it, go to System Settings › Privacy & Security and press *Open Anyway*. That happens because the app isn't signed with a paid Apple account.
+
+MacIV finds the game in Steam's folder, CrossOver bottles and Sikarugir wrappers. If yours is somewhere else, choose the folder that has `GTAIV.exe` in it.
 
 ## Keys in the cutscene player
 
@@ -54,6 +117,56 @@ That makes `build/MacIV.app`. It looks for the game in Steam's folder and in Cro
 | esc | back |
 
 The Controls menu has the same things, plus restart, speed, subtitles, sound and full screen.
+
+## Sandbox
+
+The whole city, lit the way GTA IV lights it. At night the streets glow from its lamps and windows. Traffic follows the game's own road map and stops at its traffic lights, and each neighbourhood has the people and cars the game gives it at that hour. The button with the walking figure turns them off.
+
+- **Add things:** pick a car, person or object on the right and click where it goes. Drag to move it.
+- **Cars** drive by themselves. To choose the way, pick *my path*, click points on the road and press *drive*. End near the start and the car goes round and round. *Parked* keeps it where it is.
+- **People** can walk, run, dance, phone, text, smoke, lean and sit. *Moves* lists all of the game's other animations.
+- **Pose** a person with the figure button: drag a dot to move that limb, scroll to twist it.
+- **Map:** the round map is the game's own. Click it for the whole city, then click a place to go there.
+- **Sound:** every car has its own engine and horn, people chat and their steps can be heard, and there are birds, rain, thunder and the sea. The speaker button turns it off.
+- **Garry's Mod:** choose *gmod* above the list to use playermodels, props and vehicles from your own Garry's Mod and its addons. The + button, or dropping files on the window, imports an addon (`.gma`), a folder or a model. The people move with GTA IV's animations.
+
+### Making a cutscene
+
+1. Set up the people and cars, then choose *scenes* and *new scene*.
+2. Click the timeline to pick a moment, then drag someone to where they should be by then. They walk or run there by themselves, and cars drive.
+3. Change what someone does, or pose them, at any moment. Each change becomes a mark you can drag or delete.
+4. Move the view and press *camera here*. The film cuts to it, or glides there if you choose *glide*.
+5. Choose *sounds* and click one to put it at this moment. Whoever is selected says it and moves their mouth, and it gets louder as the camera comes closer.
+   - *lines*: 32,000 recorded lines. Search for words, and the subtitle comes along where the game has the text.
+   - *voices*: what people say in passing, in each person's own voice
+   - *effects*, *places* and *radio*: the game's sounds, bars and stations
+   - *mine*: your own files (WAV, MP3, M4A and so on). You can also drop them on the window.
+6. *Say* adds a subtitle on its own. *Save video* makes an `.mp4` with everything you hear.
+
+Scenes save by themselves in `~/Library/Application Support/MacIV/Scenes`. Your sandbox is put aside meanwhile and comes back when you press *done*. Nothing here changes the game's or Garry's Mod's files.
+
+## Playing in the game
+
+MacIV can open Liberty Pro Max right at a mission. It plays full screen, with its own separate saves, so yours stay as they are. The game folder isn't changed: MacIV makes one changed copy of the game's scripts in `~/Library/Application Support/MacIV/Play`.
+
+![The page of a mission](docs/mission-page.webp)
+
+- **A mission:** click it on the Missions page, then press *play in the game*. You can also watch its cutscenes there, or explore the place where it happens.
+- **A cutscene:** the same button is on each cutscene's page.
+- **The two episodes** need a few steps in the game: choose *Episodes from Liberty City*, then the episode, then *Start*. The opening credits come first (return skips them), then your mission.
+- **The sandbox:** the controller button in MacIV's sandbox puts you in the real city at the same spot, time and weather, with the people and cars you placed nearby. There is no story. You have every kind of weapon, ammunition that never runs out, $1,000,000 and all islands open. F4 opens Liberty Pro Max's own menu: spawn cars, god mode, wanted level, teleport, weather and more. K swaps your weapon for the other one of its kind.
+
+Quit Liberty Pro Max before you start another one.
+
+### Making a mission
+
+1. In the sandbox, choose *missions* and *new mission*.
+2. Press *choose the start* and click where the player begins.
+3. Add people and cars from their lists. Click a person to make them an enemy and give them a weapon.
+4. Add goals: go to a place, take someone out, get in a car, or drive it somewhere. Each has a line that the game shows the player.
+5. Press *play*. *Share* saves a small `.macivmission` file with no game files in it, which others can open with *open file*.
+
+Time, weather, the player's weapon and the reward come along too. Missions save by themselves in `~/Library/Application Support/MacIV/Missions`.
 
 ## Mod support
 
@@ -87,19 +200,37 @@ Some mods include plugins (`.asi`), which are Windows programs that run with the
 
 See [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
-## Checks
+## Build it yourself
 
 ```bash
-.build/release/MacIV --survey
-.build/release/MacIV --index
-.build/release/MacIV --snapshot <cutscene> <folder> <seconds>...
-.build/release/MacIV --audit <folder> 0 1
-.build/release/MacIV --exports <folder>
-.build/release/MacIV --cast
-.build/release/MacIV --mods <copy of the game> <folder>
+./build.sh
 ```
 
-`--survey` reads the data of every cutscene and reports anything missing. `--index` reads every archive and test-decodes a sample of the sounds. `--snapshot` draws moments of a cutscene to PNG files. `--audit` draws six frames of every cutscene and reports blank ones or missing models. `--exports` exports a spread of files and checks that the game folder is refused. The folders must exist. `--mods` tries every kind of change on a copy of the game, compares the results byte by byte, and refuses to touch the real install. `--cast` lists characters and props with a texture missing.
+That makes `build/MacIV.app`.
+
+### Checks
+
+Run these as `.build/release/MacIV <check>`. Folders must already exist.
+
+| check | what it does |
+|---|---|
+| `--survey` | reads the data of every cutscene and reports anything missing |
+| `--index` | reads every archive and test-decodes a sample of the sounds |
+| `--snapshot <cutscene> <folder> <seconds>...` | draws moments of a cutscene to PNG files |
+| `--audit <folder> 0 1` | draws six frames of every cutscene and reports blank ones or missing models |
+| `--cast` | lists characters and props with a texture missing |
+| `--exports <folder>` | exports a spread of files and checks that the game folder is refused |
+| `--mods <copy of the game> <folder>` | tries every kind of change on a copy, compares the results byte by byte, and refuses to touch the real install |
+| `--sandbox <folder>` | places, moves and undoes things as the page does |
+| `--crowd <folder>` | watches traffic and people in four neighbourhoods |
+| `--film <folder>` | makes, plays, saves and exports a small scene, and checks car paths and posing |
+| `--sound <folder>` | reads every sound name, listens to the city, and checks the sound of a saved video |
+| `--gmod all` | reads every Garry's Mod model |
+| `--play <folder>` | prepares every mission for the game and reads it back, without starting the game |
+
+## Thanks
+
+The names of the game's script commands come from [iv-sdk](https://github.com/zolika1351/iv-sdk) by Zolika1351, who also made the downgrade zip. Liberty Pro Max is by [Awis13](https://github.com/Awis13).
 
 ## Not affiliated
 

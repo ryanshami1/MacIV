@@ -2,7 +2,7 @@ import SwiftUI
 import MetalKit
 import simd
 
-struct SceneFrame { var frame: FrameU, lights: [LightU] = [], items: [SceneItem] = [], batches: [StaticBatch] = [] }
+struct SceneFrame { var frame: FrameU, lights: [LightU] = [], items: [SceneItem] = [], batches: [StaticBatch] = [], city: CityLook? = nil }
 
 /// What a 3D view shows. `render` is called once per displayed frame.
 @MainActor protocol SceneSource: AnyObject {
@@ -10,7 +10,14 @@ struct SceneFrame { var frame: FrameU, lights: [LightU] = [], items: [SceneItem]
     func drag(_ dx: Float, _ dy: Float, pan: Bool)
     func scroll(_ d: Float)
     func key(_ code: UInt16, down: Bool, shift: Bool) -> Bool
+    /// Pointing, from 0 to 1 across and down the view. `grab` says whether a drag moves something instead of the camera.
+    func click(_ x: Float, _ y: Float)
+    func grab(_ x: Float, _ y: Float) -> Bool
+    func carry(_ x: Float, _ y: Float)
+    func letGo()
+    func undoLast()
 }
+extension SceneSource { func click(_ x: Float, _ y: Float) {}; func grab(_ x: Float, _ y: Float) -> Bool { false }; func carry(_ x: Float, _ y: Float) {}; func letGo() {}; func undoLast() {} }
 
 struct SceneView: NSViewRepresentable {
     let source: SceneSource; var clear = (0.07, 0.07, 0.08)
@@ -30,15 +37,20 @@ final class SceneMTKView: MTKView, MTKViewDelegate {
     func mtkView(_ v: MTKView, drawableSizeWillChange s: CGSize) {}
     func draw(in v: MTKView) {
         let now = CACurrentMediaTime(), dt = min(0.25, now - last); last = now
-        let s = drawableSize; guard s.width > 1, s.height > 1, let f = source?.render(aspect: Float(s.width / s.height), dt: dt),
-              let p = currentRenderPassDescriptor, let d = currentDrawable, let cb = Renderer.shared.queue.makeCommandBuffer(), let e = cb.makeRenderCommandEncoder(descriptor: p) else { return }
+        let s = drawableSize; guard s.width > 1, s.height > 1, let f = source?.render(aspect: Float(s.width / s.height), dt: dt) else { return }
+        if f.city != nil { if let d = currentDrawable, let cb = Renderer.shared.queue.makeCommandBuffer() { CityRenderer.shared.draw(cb, f, to: d.texture, dt: Float(dt)); cb.present(d); cb.commit() }; return }
+        guard              let p = currentRenderPassDescriptor, let d = currentDrawable, let cb = Renderer.shared.queue.makeCommandBuffer(), let e = cb.makeRenderCommandEncoder(descriptor: p) else { return }
         Renderer.shared.draw(e, frame: f.frame, lights: f.lights, items: f.items, batches: f.batches); e.endEncoding(); cb.present(d); cb.commit()
     }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self) } }
-    override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self) }
-    override func mouseDragged(with e: NSEvent) { source?.drag(Float(e.deltaX), Float(e.deltaY), pan: e.modifierFlags.contains(.shift)) }
+    private var held = false, travelled: CGFloat = 0
+    private func spot(_ e: NSEvent) -> (Float, Float) { let p = convert(e.locationInWindow, from: nil); return (Float(p.x / max(1, bounds.width)), Float(1 - p.y / max(1, bounds.height))) }
+    override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); travelled = 0; let p = spot(e); held = source?.grab(p.0, p.1) ?? false }
+    override func mouseUp(with e: NSEvent) { let p = spot(e); if held { source?.letGo() }; if travelled < 4 { source?.click(p.0, p.1) }; held = false }
+    @objc func undo(_ s: Any?) { source?.undoLast() }
+    override func mouseDragged(with e: NSEvent) { travelled += abs(e.deltaX) + abs(e.deltaY); if held { if travelled >= 4 { let p = spot(e); source?.carry(p.0, p.1) }; return }; source?.drag(Float(e.deltaX), Float(e.deltaY), pan: e.modifierFlags.contains(.shift)) }
     override func rightMouseDragged(with e: NSEvent) { source?.drag(Float(e.deltaX), Float(e.deltaY), pan: true) }
     override func scrollWheel(with e: NSEvent) { source?.scroll(Float(e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 1 : 10)) }
     override func magnify(with e: NSEvent) { source?.scroll(Float(e.magnification) * 200) }

@@ -1,0 +1,100 @@
+import AppKit
+import Foundation
+
+/// A compiled mission script, just far enough to change which mission it names.
+struct Script {
+    private var head: Data, code: [UInt8], rest: Data; private let locked: Bool
+    init?(_ raw: Data, _ key: GameKey) {
+        let b = Blob(raw); guard raw.count > 24 else { return nil }; let n = b.int(4), m = b.u32(0); guard n > 0, 24 + n <= raw.count, m == 0x0E726373 || m == 0x0D524353 else { return nil }
+        locked = m == 0x0E726373; head = raw.subdata(in: 0..<24); let c = raw.subdata(in: 24..<24 + n); code = [UInt8](locked ? key.decrypt(c) : c); rest = raw.subdata(in: (24 + n)..<raw.count)
+    }
+    /// Every word in the code with where it stands.
+    func words() -> [(at: Int, text: String)] {
+        let long: [UInt8: Int] = [34: 4, 35: 4, 36: 4, 40: 2, 41: 4, 42: 4, 45: 6, 46: 4, 47: 3, 48: 2, 69: 1, 70: 1, 71: 1, 72: 1]; var i = 0, out: [(Int, String)] = []
+        while i + 1 < code.count { let o = code[i]; if o == 66 { i += 2 + 8 * Int(code[i + 1]) } else if o == 67 { let n = Int(code[i + 1]), e = min(code.count, i + 2 + n); out.append((i, String(decoding: code[(i + 2)..<e].prefix { $0 != 0 }, as: UTF8.self))); i = e } else { i += 1 + (o >= 80 ? 0 : long[o] ?? 0) } }
+        return out
+    }
+    /// Puts another word in place of one: the new one goes at the end of the script, with a jump there and back.
+    mutating func replace(_ at: Int, _ new: String) {
+        func jump(_ to: Int) -> [UInt8] { [34] + (0..<4).map { UInt8(truncatingIfNeeded: to >> (8 * $0)) } }; let n = Int(code[at + 1]) + 2; guard n >= 5 else { return }; let w = Array(new.utf8) + [0], to = code.count
+        code += [67, UInt8(w.count)] + w + jump(at + n); code.replaceSubrange(at..<at + n, with: jump(to) + [UInt8](repeating: 0, count: n - 5))
+    }
+    func data(_ key: GameKey) -> Data { var h = head; let n = code.count; for k in 0..<4 { h[4 + k] = UInt8(truncatingIfNeeded: n >> (8 * k)) }; return h + (locked ? key.encrypt(Data(code)) : Data(code)) + rest }
+}
+
+/// Opens a mission in the real game. The game itself is left as it is: a changed copy of its script archive goes into a folder of MacIV's own, where Liberty Pro Max also keeps
+/// separate saves for it, so neither the installed game nor anyone's own saves are touched.
+enum Play {
+    static let id = "io.github.awis13.liberty-pro-max"
+    static var app: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) }
+    static let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MacIV/Play")
+    private static let archive = "common/data/cdimages/script.img"
+    static func prefix(_ e: Episode) -> String { switch e { case .iv: return "M_"; case .tlad: return "E1M_"; case .tbogt: return "E2M_" } }
+
+    /// Writes the changed copy: the first mission of a new game becomes this one.
+    static func prepare(_ m: Mission, _ lib: GameLibrary, in home: URL = home) throws {
+        if m.number == 1 { try clear(home); return }
+        try write(m.episode, lib, home) { s in let p = prefix(m.episode), w = s.words(); guard let a = w.firstIndex(where: { $0.text == p + "1" }), a + 1 < w.count, let b = w.firstIndex(where: { $0.text == p + "\(m.number)" }), b + 1 < w.count, m.id == m.episode.rawValue + w[b + 1].text.lowercased() else { return false }
+            let label = w[b].text, script = w[b + 1].text; s.replace(w[a].at, label); s.replace(w[a + 1].at, script); return true }
+    }
+    /// The same with a script made by MacIV in place of the first mission.
+    private static func prepare(_ made: Data, _ e: Episode, _ lib: GameLibrary, _ home: URL) throws {
+        try write(e, lib, home, [ArchiveOp(name: "maciv.sco", data: made)]) { s in let w = s.words(); guard let a = w.firstIndex(where: { $0.text == prefix(e) + "1" }), a + 1 < w.count else { return false }; s.replace(w[a + 1].at, "maciv"); return true }
+    }
+    static func prepare(_ q: Quest, _ lib: GameLibrary, in home: URL = home) throws {
+        if let p = q.problem({ known($0, lib) }) { throw ViewerError("The mission isn't ready: " + p + ".") }; try prepare(q.compile(lib.key) { known($0, lib) }, .iv, lib, home)
+    }
+    /// Free roaming, from a place in MacIV's sandbox and with what stands around there.
+    static func prepare(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary, in home: URL = home) throws {
+        var q = q, kinds = Set<String>(); let near = q.things.filter { q.usable($0) { known($0, lib) } && hypot($0.x - q.start[0], $0.y - q.start[1]) < 150 }.sorted { hypot($0.x - q.start[0], $0.y - q.start[1]) < hypot($1.x - q.start[0], $1.y - q.start[1]) }
+        q.things = Array(near.filter { let m = $0.model.lowercased(); if !kinds.contains(m), kinds.count == 14 { return false }; kinds.insert(m); return true }.prefix(40)); try prepare(q.compile(lib.key, free: true) { known($0, lib) }, e, lib, home)
+    }
+    static func prepare(_ c: Cutscene, _ lib: GameLibrary, in home: URL = home) throws { try prepare(Self.show(c, lib.key), c.episode, lib, home) }
+    /// A script that plays one cutscene and then leaves the player in the city.
+    static func show(_ c: Cutscene, _ key: GameKey) -> Data {
+        let a = Assembler(), me = 1, index = 0, p = c.file.sections.first?.offset ?? .zero; func wait(_ ms: Int32) { a.int(ms); a.call(0x266716AC, 1, 0) }; func place() { a.float(p.x); a.float(p.y); a.float(p.z) }
+        func until(_ hash: UInt32) { let again = a.label(), done = a.label(); a.mark(again); a.call(hash, 0, 1); a.not(); a.unless(done); wait(0); a.jump(again); a.mark(done) }
+        a.enter(); wait(0); a.call(0x62E319C6, 0, 1); a.call(0x5996315E, 1, 1); a.set(index); a.get(index); a.address(me); a.call(0x511454A9, 2, 0)
+        for _ in 0..<10 { a.get(me); place(); a.call(0x689D0F5F, 4, 0); wait(50) }
+        a.word(c.name); a.call(0x53591DD7, 1, 0); until(0x5DE43980); a.int(0); a.call(0x4E68316C, 1, 0); a.call(0x1D8C324A, 0, 0); a.int(500); a.call(0x04D72200, 1, 0); until(0x4ECE1AD2); a.word(c.name); a.call(0x62EF058E, 1, 0)
+        a.int(500); a.call(0x04D72200, 1, 0); a.get(index); a.int(1); a.call(0x1A6203EA, 2, 0); let rest = a.label(); a.mark(rest); wait(100); a.jump(rest); return a.script(locals: 8, key)
+    }
+    private static func clear(_ home: URL) throws { let f = FileManager.default; for n in ["gtaiv/drive_c/mods/MacIV", "game"] { let u = home.appendingPathComponent(n); if f.fileExists(atPath: u.path) { try f.removeItem(at: u) } } }
+    private static func write(_ e: Episode, _ lib: GameLibrary, _ home: URL, _ more: [ArchiveOp] = [], _ change: (inout Script) -> Bool) throws {
+        try clear(home); let f = FileManager.default, file = e.rawValue + archive, to = home.appendingPathComponent(e == .iv ? "gtaiv/drive_c/mods/MacIV" : "game").appendingPathComponent(file)
+        guard let main = lib.archive(file)["main.sco"], var s = Script(main.load(), lib.key), change(&s) else { throw ViewerError("MacIV can't find where the game starts its missions.") }
+        if e == .iv { try f.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true) } else { try links(lib.root, home.appendingPathComponent("game"), around: file) }
+        try f.copyItem(at: lib.root.appendingPathComponent(file), to: to); try f.setAttributes([.posixPermissions: 0o644], ofItemAtPath: to.path); try Rewriter.apply([ArchiveOp(name: "main.sco", data: s.data(lib.key))] + more, to: to, lib.key)
+    }
+    /// A folder that leads to the installed game's files, all but one, which is left out for a changed copy. Liberty Pro Max reads changed archives of the main game from its mods folder, but not those of the episodes.
+    private static func links(_ game: URL, _ to: URL, around file: String) throws {
+        let f = FileManager.default; var a = game, b = to, way = file.split(separator: "/").map(String.init)
+        while !way.isEmpty { let next = way.removeFirst(); try f.createDirectory(at: b, withIntermediateDirectories: true); for n in try f.contentsOfDirectory(atPath: a.path) where n.lowercased() != next.lowercased() { try f.createSymbolicLink(at: b.appendingPathComponent(n), withDestinationURL: a.appendingPathComponent(n)) }; a.appendPathComponent(next); b.appendPathComponent(next) }
+    }
+    /// Sets aside saves from missions played before, so the game starts afresh, and brings the player's own picture and control settings along the first time.
+    static func settle(_ home: URL = home) throws {
+        let f = FileManager.default, user = "gtaiv/drive_c/Documents and Settings/Player/Local Settings/Application Data/Rockstar Games/GTA IV", here = home.appendingPathComponent(user), theirs = f.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(user)
+        let mine = here.appendingPathComponent("Settings"), old = theirs.appendingPathComponent("Settings"); if !f.fileExists(atPath: mine.path), f.fileExists(atPath: old.path) { try f.createDirectory(at: here, withIntermediateDirectories: true); try f.copyItem(at: old, to: mine) }
+        let aside = home.appendingPathComponent("earlier saves"); for u in (f.enumerator(at: here.appendingPathComponent("savegames"), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []) where u.lastPathComponent.uppercased().hasPrefix("SGTA") { try f.createDirectory(at: aside, withIntermediateDirectories: true); try f.moveItem(at: u, to: aside.appendingPathComponent("\(Int(Date().timeIntervalSince1970)) \(u.lastPathComponent)")) }
+    }
+    static func known(_ m: String, _ lib: GameLibrary) -> Bool { [".wdd", ".wft"].contains { lib.find(m + $0, .iv) != nil } }
+    @MainActor static func open(_ q: Quest, _ lib: GameLibrary) async throws { try await open(.iv, lib) { try prepare(q, lib) } }
+    @MainActor static func open(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary) async throws { try await open(e, lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: q, e, lib) } }
+    @MainActor static func open(_ c: Cutscene, _ lib: GameLibrary) async throws { try await open(c.episode, lib) { try prepare(c, lib) } }
+    @MainActor static func open(_ m: Mission, _ lib: GameLibrary) async throws { try await open(m.episode, lib) { try prepare(m, lib) } }
+    /// What Liberty Pro Max's own launcher would switch on. Without this it draws in a simpler way that, for one, doesn't cut the small map into a circle.
+    static func looks(_ theirs: UserDefaults?) -> [String: String] {
+        var e = ["GTAIV_GFX": "metal", "RECOMP_UPSCALER": "taa", "RECOMP_SHARPNESS": "0.75"]; if theirs?.integer(forKey: "AutoHdr") == 3 { e["RECOMP_HDR"] = "1"; e["RECOMP_HDR_PEAK"] = "6.0"; e["RECOMP_HDR_KNEE"] = "0.45"; e["RECOMP_HDR_SATURATION"] = "1.0" }
+        for (k, v) in ["PadIcons": "GTAIV_PAD_ICONS", "PadFeedback": "GTAIV_PAD_FEEDBACK", "PhoneCheats": "GTAIV_PHONE_CHEATS", "TurnIndicators": "GTAIV_TURN_INDICATORS", "Trainer": "GTAIV_TRAINER"] where theirs?.bool(forKey: k) == true { e[v] = "1" }; return e
+    }
+    /// Where the game is started from.
+    static func folder(_ e: Episode, _ lib: GameLibrary, _ home: URL = home) -> URL { let l = home.appendingPathComponent("game"); return e != .iv && FileManager.default.fileExists(atPath: l.path) ? l : lib.root }
+    @MainActor private static func open(_ e: Episode, _ lib: GameLibrary, _ more: [String: String] = [:], _ ready: @escaping @Sendable () throws -> Void) async throws {
+        guard let app else { throw ViewerError("Playing a mission needs Liberty Pro Max, which isn't on this Mac.") }
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty { throw ViewerError("Liberty Pro Max is already open. Close it first, then play the mission.") }
+        try await Task.detached(priority: .userInitiated) { try settle(); try ready() }.value
+        let c = NSWorkspace.OpenConfiguration(); c.arguments = ["--no-launcher", "--game-dir", folder(e, lib).path] + (e == .iv ? [] : ["--", "-episode", e == .tlad ? "1" : "2"])
+        c.environment = looks(UserDefaults(suiteName: id)).merging(["XDG_DATA_HOME": home.path, "GTAIV_MODS": "1", "GTAIV_SKIP_INTRO": "1", "GTAIV_FULLSCREEN": "desktop", "GTAIV_CONTINUE": "1", "GTAIV_EPISODES": e == .iv ? "0" : "1"]) { $1 }.merging(more) { $1 }; c.createsNewApplicationInstance = true
+        _ = try await NSWorkspace.shared.openApplication(at: app, configuration: c)
+    }
+}

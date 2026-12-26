@@ -16,7 +16,7 @@ struct CutscenesView: View {
                 }
                 Text("\(l.count) cutscenes").font(.plain(11)).foregroundStyle(Metro.dim)
             }.frame(width: 300).padding(.leading, 28).padding(.bottom, 14)
-            if let s = model.scenes.first(where: { $0.id == model.scene }) { SceneDetail(info: s).id(s.id) }
+            if let s = model.scenes.first(where: { $0.id == model.scene }) { SceneDetail(info: s).id(s.id).arrive(50) }
             else { Text("pick a cutscene").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
     }
@@ -33,6 +33,7 @@ struct SceneDetail: View {
             Text(c.name).font(.system(size: 54, weight: .thin)); Text(c.episode.title).font(.plain(14)).foregroundStyle(Metro.dim).padding(.top, -14)
             HStack(spacing: 8) {
                 Tile(title: "play", value: f.duration.clock, icon: "play.fill", color: Metro.cobalt) { model.play(c) }
+                if c.parent == nil, Play.app != nil { Tile(title: "play in the game", value: "", icon: "gamecontroller", color: Metro.magenta) { model.playInGame(c) }.help("opens Liberty Pro Max and plays this scene there") }
                 fact("\(f.sections.count)", f.sections.count == 1 ? "part" : "parts", "square.stack")
                 fact("\(Set(f.sections.map(\.camera)).count)", "camera", "video")
                 fact("\(Set(f.sections.flatMap(\.lights)).count)", "lights", "lightbulb")

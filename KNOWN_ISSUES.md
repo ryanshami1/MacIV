@@ -24,10 +24,35 @@ Checked against The Complete Edition: 344 cutscenes (GTA IV, The Lost and Damned
 
 A few characters jump for a single frame in the game's own data, for example in `TBoGT/bh02_ba`. MacIV plays that as it is.
 
+## Sandbox and scenes
+
+- Traffic has cars only: no motorbikes, boats, trains or helicopters. Parked cars leave out spaces that are in a driving lane.
+- People mostly keep to the pavement, but some cross away from the crossings and don't wait for the lights. Cars brake for them.
+- People get past walls by stepping aside or turning round, so now and then someone brushes a railing or a bench.
+- Nobody falls over or gets hurt: there is no physics.
+- When someone speaks in your own scenes, the mouth follows the sound of the voice, not the exact words.
+- About 23,000 of the recorded lines have no text MacIV can match, so they can't be searched by their words. Some sounds only show a number code.
+- The radio songs belong to their artists. Sites can block a video that has one in it.
+- On a long jump of the camera while playing a scene, the city can take a second to appear. In a saved video it is always complete.
+
+## Playing in the game
+
+- It needs Liberty Pro Max. Liberty Recompiled isn't supported.
+- Every mission begins from a new game, so weapons, contacts, bridges or a car from earlier missions can be missing. Only a few missions have been tried in the game, and none all the way through.
+- The sandbox in the game has been tried with GTA IV itself, not with the episodes. You carry one weapon of each kind at a time, as always in the game.
+- For the episodes you choose the episode in the game's menu yourself, and the opening credits play first.
+- In missions you make, *get in this car* and *drive this car somewhere* haven't been tried in the game yet. Objects, Garry's Mod models, poses and car paths don't come along. Missions you make are for GTA IV itself, not the episodes.
+
+## Garry's Mod models
+
+- About 250 models show plain because their textures aren't on the Mac. A few that hold only animations or arms can't be shown.
+- Faces don't move, and cloth or hair with its own bones stays stiff.
+- Workshop addons in the old squeezed `.bin` form need Garry's Mod to have been started once.
+
 ## Files
 
 - Independence FM's music track is in a different format and doesn't play.
-- Sounds inside sound banks only have number codes, because the game doesn't store their names.
+- Some sounds inside sound banks only show a number code, because their name isn't in the game's tables.
 - A few small props have no texture in the game's files and show plain.
 - Models that depend on textures from elsewhere in the map can preview without them.
 
@@ -39,4 +64,4 @@ A few characters jump for a single frame in the game's own data, for example in 
 - OpenIV packages: adding, replacing and deleting files works. Steps that change single lines of a text or XML file are listed as left out.
 - Mods for the Xbox 360 or PlayStation 3 version don't fit, and neither does Liberty Recompiled, which uses the Xbox 360 files.
 - `GTAIV.exe` can't be replaced, because MacIV needs it to open the archives.
-- Verifying the game's files in Steam also takes the mods out.
+- Verifying or updating the game in Steam also takes the mods out, and undoes the downgrade to 1.0.8.0.

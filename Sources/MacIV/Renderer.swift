@@ -75,11 +75,12 @@ final class GPUMesh { let vb: MTLBuffer, ib: MTLBuffer, count: Int, skinned: Boo
     var u = DrawU(), diffuse: MTLTexture?, normal: MTLTexture?, spec: MTLTexture?, blended = false, shader = "", textureName = ""
     init(vb: MTLBuffer, ib: MTLBuffer, count: Int, skinned: Bool, bone: Int, vertexCount: Int) { self.vb = vb; self.ib = ib; self.count = count; self.skinned = skinned; self.bone = bone; self.vertexCount = vertexCount } }
 
-final class GPUModel { var name = ""; var meshes: [GPUMesh] = []; var skeleton: Skeleton?; var radius: Float = 1, center = SIMD3<Float>()
+final class GPUModel { var name = ""; var meshes: [GPUMesh] = []; var skeleton: Skeleton?; var radius: Float = 1, center = SIMD3<Float>(), size = SIMD3<Float>(2, 5, 1.5)
     /// Wheel mesh drawn at each of these bones.
-    var wheel: [GPUMesh] = [], wheelBones: [Int] = [] }
+    var wheel: [GPUMesh] = [], wheelBones: [Int] = []
+    var lamps: [Lamp] = [], hours: UInt32 = 0xFFFFFF }
 
-struct SceneItem { let model: GPUModel; let world: simd_float4x4; let pose: [simd_float4x4]?; var hidden: Set<Int> = []; var isWorld = false }
+struct SceneItem { let model: GPUModel; let world: simd_float4x4; let pose: [simd_float4x4]?; var hidden: Set<Int> = []; var isWorld = false, chosen = false }
 struct StaticBatch { let model: GPUModel; let buffer: MTLBuffer; let count: Int
     /// Centre and radius of each copy, to skip what the camera can't see.
     let bounds: [SIMD4<Float>]
@@ -162,6 +163,8 @@ final class Renderer: @unchecked Sendable {
             g.u.mode = k == 0 ? 0 : k == 3 ? 1 : 2; g.blended = k == 1 || k == 2
             if s.contains("emissive") { g.u.mode = 3; if k == 3 { g.blended = true } }
         }
+        if s.contains("emissive") { g.u.spec.x = m.material.values[joaat("emissiveMultiplier")]?.x ?? 1; if s.contains("night") { g.u.pad = 1 } }
+        else if s.contains("vehicle_paint") || s.contains("chrome") { g.u.pad = 2 } else if s.contains("glass") { g.u.pad = 3 }
         if s.contains("decal_dirt") { g.u.mode = 4; g.blended = true; let k = m.material.values[joaat("dirtDecalMask")] ?? .init(0.33, 0.33, 0.33, 0); g.u.spec = k }
         if s.contains("vehicle_paint"), let c = paint.first {
             let second = s.contains("paint2") || s.contains("paint3"); let k = second && paint.count > 1 ? paint[1] : c
@@ -181,7 +184,7 @@ final class Renderer: @unchecked Sendable {
 
         struct Prepared { let item: SceneItem; let skin: MTLBuffer?; let rigid: [simd_float4x4] }
         let prepared: [Prepared] = items.map { it in
-            guard let sk = it.model.skeleton else { return .init(item: it, skin: device.makeBuffer(bytes: [it.world], length: 64), rigid: [it.world]) }
+            guard let sk = it.model.skeleton, !it.isWorld else { return .init(item: it, skin: device.makeBuffer(bytes: [it.world], length: 64), rigid: [it.world]) }
             let rigid = (it.pose ?? sk.bind).map { it.world * $0 }
             let skin = zip(rigid, sk.inverseBind).enumerated().map { i, x in it.hidden.contains(i) ? simd_float4x4() : x.0 * x.1 }
             return .init(item: it, skin: device.makeBuffer(bytes: skin, length: 64 * skin.count), rigid: rigid)

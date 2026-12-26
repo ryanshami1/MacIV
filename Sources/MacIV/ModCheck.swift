@@ -6,7 +6,7 @@ enum ModCheck {
     static func run(_ game: URL, _ work: URL) {
         var bad = 0; func say(_ ok: Bool, _ s: String) { print(ok ? "ok  " : "BAD ", s); if !ok { bad += 1 } }
         func fails(_ s: String, _ f: () throws -> Void) { do { try f(); say(false, s + ": was allowed") } catch { say(true, s + ": " + error.localizedDescription) } }
-        guard !GameLibrary.bundledGuess.compactMap(GameLibrary.locate).contains(where: { $0.resolvingSymlinksInPath() == game.resolvingSymlinksInPath() }) else { print("That's the real install. Use a copy."); return }
+        guard !GameLibrary.guesses().compactMap(GameLibrary.locate).contains(where: { $0.resolvingSymlinksInPath() == game.resolvingSymlinksInPath() }) else { print("That's the real install. Use a copy."); return }
         do {
             let lib = try GameLibrary(root: game), shop = try Workshop(lib), x = GameIndex(lib), fm = FileManager.default; try shop.restoreAll()
             func table(_ a: String) throws -> [String: FileEntry] { let u = game.appendingPathComponent(a); return try a.lowercased().hasSuffix(".rpf") ? Archives.rpf(u, lib.key) : Archives.img(u, lib.key) }

@@ -21,7 +21,7 @@ import simd
     private var camera = FreeCamera(), hasSound = false, tick = 0.0, closed = false
     /// Waits at this moment while playing, to take a picture of an exact frame.
     var hold: Double?
-    var onExit: (() -> Void)?, log: ((String) -> Void)?
+    var onExit: (() -> Void)?, onEnd: (() -> Void)?, log: ((String) -> Void)?
     private var frames = 0, worst = 0.0, drift = 0.0
     var duration: Double { cut.file.duration }
     var missing: [String] { stage?.missing ?? [] }
@@ -56,7 +56,7 @@ import simd
                 let d = audio.time - time; drift = max(drift, abs(d)); time += abs(d) > 0.12 ? d : d * 0.08
             }
             if let hold { time = min(time, hold) }
-            time = max(0, time); if time >= duration { time = duration; log?("finished at \(String(format: "%.2f", time)) of \(String(format: "%.2f", duration))"); pause(); shown = time }
+            time = max(0, time); if time >= duration { time = duration; log?("finished at \(String(format: "%.2f", time)) of \(String(format: "%.2f", duration))"); pause(); shown = time; if let onEnd { Task { @MainActor in onEnd() } } }
             frames += 1; worst = max(worst, dt)
         }
         tick += dt

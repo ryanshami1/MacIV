@@ -2,13 +2,18 @@ import Foundation
 import simd
 
 struct Placement { let object: UInt32; let position: SIMD3<Float>; let rotation: simd_quatf; let drawDistance: Float }
-struct MapObject { let name: String, txd: String, dictionary: String?, drawDistance: Float }
+/// A parking space: where, which way, and a particular car if the game asks for one.
+struct Parking { let at: SIMD3<Float>, dir: SIMD3<Float>, model: UInt32 }
+struct MapObject { let name: String, txd: String, dictionary: String?, drawDistance: Float
+    /// The hours it shows, one bit each: lit windows are separate objects that come on at night.
+    var hours: UInt32 = 0xFFFFFF }
 
 /// The game map: object definitions (.ide) and placements (.wpl), read on first use.
 final class World: @unchecked Sendable {
     private let lib: GameLibrary
     private(set) var files: [String: FileEntry] = [:]
     private var objects: [UInt32: MapObject] = [:], rooms: [UInt32: [Placement]] = [:], txdParent: [String: String] = [:]
+    private(set) var parking: [Parking] = []
     private var placed: [(Placement, isLOD: Bool)] = []
     /// For each placement, the more detailed ones it stands in for, and whether something else stands in for it.
     private var details: [[Int]] = [], hasStandIn: [Bool] = []
@@ -47,6 +52,7 @@ final class World: @unchecked Sendable {
             let standIns = blobs[0].u32(0) == 3 ? blobs[0].int(4) : 0
             var links: [(Int, Int)] = []
             for b in blobs where b.u32(0) == 3 {
+                let after = 0x44 + b.int(4) * 48; if b.int(8) == 0, b.int(12) == 0, b.int(16) < 4096 { for i in 0..<b.int(16) { let o = after + 56 * i, d = SIMD3<Float>(b.f32(o + 12), b.f32(o + 16), 0); if o + 56 <= b.count, simd_length(d) > 0.1 { parking.append(Parking(at: b.vec3(o), dir: simd_normalize(d), model: b.u32(o + 24))) } } }
                 for (i, p) in placements(b).enumerated() {
                     let up = Int(Int32(bitPattern: b.u32(0x44 + i * 48 + 36)))
                     if up >= 0, up < standIns, first + up != placed.count { links.append((placed.count, first + up)) }
@@ -82,7 +88,8 @@ final class World: @unchecked Sendable {
             case "objs", "tobj", "anim", "tanm":
                 let wdd = sec.hasPrefix("t") || sec == "anim" ? w.first(where: { files[$0.lowercased() + ".wdd"] != nil && $0 != w[0] && $0 != w[1] }) : w.last
                 objects[joaat(w[0])] = MapObject(name: w[0].lowercased(), txd: w[1].lowercased(), dictionary: wdd.map { $0.lowercased() }.flatMap { $0 == "null" || $0 == "0" || Float($0) != nil ? nil : $0 },
-                                                 drawDistance: Float(w[sec == "anim" || sec == "tanm" ? min(3, w.count - 1) : 2]) ?? 100)
+                                                 drawDistance: Float(w[sec == "anim" || sec == "tanm" ? min(3, w.count - 1) : 2]) ?? 100,
+                                                 hours: sec == "tobj" || sec == "tanm" ? w.last.flatMap { UInt32($0) }.map { $0 & 0xFFFFFF } ?? 0xFFFFFF : 0xFFFFFF)
             case "txdp": txdParent[w[0].lowercased()] = w[1].lowercased()
             case "mlo":
                 if mlo == nil { mlo = joaat(w[0]); reading = true }
@@ -98,16 +105,19 @@ final class World: @unchecked Sendable {
     func object(_ name: String) -> MapObject? { objects[joaat(name)] }
     func parent(_ txd: String) -> String? { txdParent[txd] }
 
-    struct Item { let object: MapObject; let transform: simd_float4x4 }
-    func around(_ eyes: [SIMD3<Float>], radius: Float, removing: [(SIMD3<Float>, String)]) -> [Item] {
+    struct Item { let object: MapObject; let transform: simd_float4x4; var indoors = false }
+    /// Everything that can be put down as an object: single models of a handy size are found by name.
+    var objectNames: [String] { objects.values.filter { o in !o.name.hasPrefix("lod") && !o.name.hasPrefix("slod") && !o.name.contains("_lod") && (files[o.name + ".wdr"] != nil || files[o.name + ".wft"] != nil || o.dictionary != nil) }.map(\.name).sorted() }
+    func around(_ eyes: [SIMD3<Float>], radius: Float, far: Float? = nil, removing: [(SIMD3<Float>, String)]) -> [Item] {
+        let far = far ?? radius * 4
         var out: [Item] = [], seen = Set<String>(); let gone = removing.map { ($0.0, joaat($0.1)) }
-        func add(_ h: UInt32, _ m: simd_float4x4) {
+        func add(_ h: UInt32, _ m: simd_float4x4, indoors: Bool = false) {
             guard let o = objects[h] else { return }
             let c = m.columns.3, at = SIMD3(c.x, c.y, c.z)
             if gone.contains(where: { $0.1 == h && simd_distance($0.0, at) < 2 }) { return }
             // Episode maps repeat some base placements; keep one of each.
             if !seen.insert("\(h) \(Int((c.x * 10).rounded())) \(Int((c.y * 10).rounded())) \(Int((c.z * 10).rounded()))").inserted { return }
-            out.append(Item(object: o, transform: m))
+            out.append(Item(object: o, transform: m, indoors: indoors))
         }
         func nearest(_ q: SIMD3<Float>) -> Float { eyes.reduce(Float.infinity) { min($0, simd_distance(q, $1)) } }
         let aboard = ship.contains { nearest($0.position) < 25 }
@@ -118,7 +128,7 @@ final class World: @unchecked Sendable {
             let i = placed[n].0, d = nearest(i.position)
             if rooms[i.object] != nil { return d < 90 }
             guard let o = objects[i.object] else { return false }
-            if d < (details[n].isEmpty ? radius : min(radius * 4, reach(i, o))) { return true }
+            if d < (details[n].isEmpty ? radius : min(far, reach(i, o))) { return true }
             return depth < 4 && details[n].contains { close($0, depth + 1) }
         }
         /// Shows either a stand-in or everything it stands in for: never both, and never neither.
@@ -127,15 +137,15 @@ final class World: @unchecked Sendable {
             else if rooms[placed[n].0.object] == nil { add(placed[n].0.object, matrix(placed[n].0)) }
         }
         /// Whether any part of a stand-in's block is near enough to be seen at all.
-        func inSight(_ n: Int, _ depth: Int) -> Bool { nearest(placed[n].0.position) < radius * 4 || depth < 4 && details[n].contains { inSight($0, depth + 1) } }
+        func inSight(_ n: Int, _ depth: Int) -> Bool { nearest(placed[n].0.position) < far || depth < 4 && details[n].contains { inSight($0, depth + 1) } }
         func alone(_ i: Placement) {
-            let d = nearest(i.position); guard d < radius * 4, let o = objects[i.object] else { return }
+            let d = nearest(i.position); guard d < far, let o = objects[i.object] else { return }
             if o.name.hasPrefix("lod") ? d > radius : d < min(radius, reach(i, o)) { add(i.object, matrix(i)) }
         }
         /// Adds the contents of an interior; false if this placement isn't one.
         func interior(_ i: Placement) -> Bool {
             guard let room = rooms[i.object] else { return false }
-            if nearest(i.position) < 90 { let m = matrix(i); for r in room { add(r.object, m * trs(r.position, r.rotation)) } }
+            if nearest(i.position) < 90 { let m = matrix(i); for r in room { add(r.object, m * trs(r.position, r.rotation), indoors: true) } }
             return true
         }
         for (n, (i, lod)) in placed.enumerated() {

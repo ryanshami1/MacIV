@@ -159,9 +159,9 @@ struct BankPreview: View {
     let item: GameItem, bank: SoundBank; @StateObject private var ear = Listener()
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack { Text("\(bank.entries.count) sounds. The game keeps only number codes for their names.").font(.plain(12)).foregroundStyle(Metro.dim); Spacer()
+            HStack { Text("\(bank.entries.count) sounds").font(.plain(12)).foregroundStyle(Metro.dim); Spacer()
                 Flat(title: "export all as wav", icon: "waveform", color: Metro.emerald) { let b = bank, n = Exporter.safe(item.stem), lib = model.lib!; model.export { d in try Exporter.check(d, lib); for e in b.entries { try b.decode(e).sound.wav.write(to: d.appendingPathComponent(String(format: "%@_%08x.wav", n, e.hash))) }; return "saved \(b.entries.count) wav files" } } }
-            ScrollView { LazyVStack(spacing: 0) { ForEach(bank.entries) { e in Row(title: String(format: "%08x", e.hash), detail: String(format: "%.2f s   %d Hz", e.duration, Int(e.rate)), icon: ear.on == e.id ? "stop.fill" : "play.fill", color: Metro.emerald, on: ear.on == e.id) { if ear.on == e.id { ear.stop() } else { ear.play(bank.decode(e).sound, id: e.id) } } } } }
-        }.onDisappear { ear.stop() }
+            ScrollView { LazyVStack(spacing: 0) { ForEach(bank.entries) { e in Row(title: model.shelf?.names.words[e.hash].map(Shelf.plain) ?? String(format: "%08x", e.hash), detail: String(format: "%.2f s   %d Hz", e.duration, Int(e.rate)), icon: ear.on == e.id ? "stop.fill" : "play.fill", color: Metro.emerald, on: ear.on == e.id) { if ear.on == e.id { ear.stop() } else { ear.play(bank.decode(e).sound, id: e.id) } } } } }
+        }.onAppear { model.readShelf() }.onDisappear { ear.stop() }
     }
 }

@@ -41,8 +41,18 @@ struct Pivot<T: Hashable>: View {
         } }
     }
 }
+/// Pages and lists slide in a little way and fade up, the title first and the rest just after, as on a Windows Phone.
+struct Arrive: ViewModifier {
+    var from: CGFloat = 70, after = 0.0
+    @State private var here = false
+    @Environment(\.accessibilityReduceMotion) private var calm
+    func body(content: Content) -> some View {
+        content.offset(x: here || calm ? 0 : from).opacity(here ? 1 : 0).onAppear { DispatchQueue.main.async { withAnimation(calm ? .linear(duration: 0.12) : .timingCurve(0.1, 0.9, 0.2, 1, duration: 0.5).delay(after)) { here = true } } }
+    }
+}
+extension View { func arrive(_ from: CGFloat = 70, after: Double = 0) -> some View { modifier(Arrive(from: from, after: after)) } }
 struct Flat: View { let title: String; var icon: String?; var color = Metro.accent; let action: () -> Void
-    var body: some View { Button(action: action) { HStack(spacing: 8) { if let icon { Image(systemName: icon) }; Text(title) }.font(.plain(13)).padding(.horizontal, 14).frame(height: 32).foregroundStyle(.white).background(color) }.buttonStyle(Press()) } }
+    var body: some View { Button(action: action) { HStack(spacing: 8) { if let icon { Image(systemName: icon) }; Text(title).lineLimit(1).fixedSize() }.font(.plain(13)).padding(.horizontal, 14).frame(height: 32).foregroundStyle(.white).background(color) }.buttonStyle(Press()) } }
 struct Round: View { let icon: String; var size: CGFloat = 34; var on = false; let help: String; let action: () -> Void
     var body: some View { Button(action: action) { Image(systemName: icon).font(.system(size: size * 0.38)).frame(width: size, height: size).foregroundStyle(on ? .black : .white).background(Circle().fill(on ? .white : .clear)).overlay(Circle().stroke(.white, lineWidth: 1.6)) }.buttonStyle(Press()).help(help).accessibilityLabel(help) } }
 struct Search: View { let hint: String; @Binding var text: String
@@ -57,9 +67,9 @@ struct Scrub: View { let value: Double, total: Double; let set: (Double) -> Void
         Rectangle().fill(.white).frame(width: 10, height: 18).offset(x: (g.size.width - 10) * min(1, value / max(total, 0.001)))
     }.frame(maxHeight: .infinity).contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { set(max(0, min(1, $0.location.x / g.size.width)) * total) }) }.frame(height: 24)
         .accessibilityElement().accessibilityLabel("position").accessibilityValue(value.clock).accessibilityAdjustableAction { set(max(0, min(total, value + ($0 == .increment ? 5 : -5)))) } } }
-struct Row: View { let title: String, detail: String; var icon: String?; var color = Metro.accent; let on: Bool; let action: () -> Void
+struct Row: View { let title: String, detail: String; var icon: String?; var color = Metro.accent; var spoken = false; let on: Bool; let action: () -> Void
     @State private var over = false
     var body: some View { Button(action: action) { HStack(spacing: 10) {
         if let icon { Image(systemName: icon).font(.system(size: 13)).frame(width: 30, height: 30).foregroundStyle(.white).background(color) }
-        VStack(alignment: .leading, spacing: 1) { Text(title).font(.plain(15)).lineLimit(1).truncationMode(.middle); if !detail.isEmpty { Text(detail).font(.plain(11)).foregroundStyle(on ? .white.opacity(0.85) : Metro.dim).lineLimit(1) } }; Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 1) { Text(title).font(.plain(15)).lineLimit(1).truncationMode(spoken ? .tail : .middle); if !detail.isEmpty { Text(detail).font(.plain(11)).foregroundStyle(on ? .white.opacity(0.85) : Metro.dim).lineLimit(1) } }; Spacer(minLength: 0)
     }.foregroundStyle(.white).padding(.horizontal, 10).frame(height: 44).background(on ? Metro.accent : over ? Metro.faint : .clear) }.buttonStyle(Press()).onHover { over = $0 } } }

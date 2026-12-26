@@ -10,9 +10,15 @@ struct SoundBank {
         var duration: Double { Double(samples) / rate } }
     let entries: [Entry]; private let b: Blob
 
-    init?(_ d: Data) {
-        b = Blob(d); let n = b.int(0x10), start = b.int(0x18), table = 0x1C + 16 * n
-        guard b.int(0) == 0x1C, b.int(4) == 0, n > 0, n < 20000, start < d.count, table < d.count else { return nil }
+    /// Only the table of contents, without reading the sounds.
+    init?(head e: FileEntry) {
+        guard e.size > 0x40 else { return nil }; let h = Blob(e.archive.read(e.offset, 0x1C)); guard h.count >= 0x1C, h.int(0) == 0x1C, h.int(4) == 0 else { return nil }; let start = h.int(0x18); guard start > 0x1C, start < e.size else { return nil }
+        self.init(e.archive.read(e.offset, start), size: e.size)
+    }
+    init?(_ d: Data) { self.init(d, size: d.count) }
+    private init?(_ d: Data, size: Int) {
+        b = Blob(d); guard d.count >= 0x1C else { return nil }; let n = b.int(0x10), start = b.int(0x18), table = 0x1C + 16 * n
+        guard b.int(0) == 0x1C, b.int(4) == 0, n > 0, n < 20000, start < size, table < d.count else { return nil }
         var out: [Entry] = []
         for i in 0..<n {
             let o = table + b.int(0x1C + 16 * i), size = b.int(0x1C + 16 * i + 12), rate = b.short(o + 0x18)
@@ -20,6 +26,15 @@ struct SoundBank {
             out.append(Entry(id: i, hash: b.u32(0x1C + 16 * i + 8), rate: Double(rate), samples: b.int(o + 0x10), data: start + b.int(o), bytes: b.int(o + 0xC), states: size > 0x38 ? o + 0x38 : 0, stateCount: size > 0x38 ? b.int(o + 0x34) : 0))
         }
         guard !out.isEmpty else { return nil }; entries = out
+    }
+
+    /// One sound out of a bank whose table alone was read.
+    func decode(_ e: Entry, from f: FileEntry) -> Sound? {
+        let raw = e.states == 0 ? e.samples * 2 : e.bytes; guard e.samples > 0, e.samples < 1 << 28, raw > 0, e.data + raw <= f.size + 2 else { return nil }
+        let d = Blob(f.archive.read(f.offset + e.data, min(raw, f.size - e.data))); var x = [Float](repeating: 0, count: e.samples)
+        if e.states == 0 { for i in 0..<min(e.samples, d.count / 2) { x[i] = Float(d.i16(2 * i)) / 32768 } }
+        else { var s = ADPCM(predictor: Int32(b.i16(e.states)), index: Int32(b.u8(e.states + 2))), w = 0; for q in 0..<min(e.bytes, d.count) { let v = Int32(d.u8(q)); for c in [v & 15, v >> 4] { let y = s.next(c); if w < x.count { x[w] = Float(y) / 32768 }; w += 1 } } }
+        return Sound(rate: e.rate, left: x, right: x)
     }
 
     /// `mismatches` counts chunks whose end state differs from the one the game stored; `clipped` counts samples at full scale.
