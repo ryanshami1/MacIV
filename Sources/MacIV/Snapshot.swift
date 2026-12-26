@@ -45,7 +45,7 @@ enum Snapshot {
             guard let c = lib.cutscenes.first(where: { $0.id == id }) else { return }
             let s = Stage(c, assets); if !s.missing.isEmpty { print(id, "missing", s.missing) }
             for i in 0..<n { let t = c.file.duration * (Double(i) + 0.5) / Double(n); guard let cam = s.camera(t) else { continue }
-                if let im = image(width: wide, height: wide * 9 / 16, clear: Stage.clear, { e in Renderer.shared.draw(e, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }) { write(im, URL(fileURLWithPath: a[0]).appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "-"))_\(String(format: "%02d", i)).png")) } }
+                if let im = ProcessInfo.processInfo.environment["HOUR"].flatMap({ h in s.city(t, cam, hour: Float(h) ?? 12, weather: .extraSunny) }).flatMap({ CityCheck.picture(SceneFrame(frame: FrameU(), items: s.actors(t), batches: s.batches(t), city: $0), wide, wide * 9 / 16) }) ?? image(width: wide, height: wide * 9 / 16, clear: Stage.clear, { e in Renderer.shared.draw(e, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }) { write(im, URL(fileURLWithPath: a[0]).appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "-"))_\(String(format: "%02d", i)).png")) } }
         } }
     }
 
@@ -145,7 +145,9 @@ enum Snapshot {
                 let a0 = CACurrentMediaTime(), items = s.actors(t), lights = s.lights(t), a1 = CACurrentMediaTime()
                 let cb = r.queue.makeCommandBuffer()!, e = cb.makeRenderCommandEncoder(descriptor: p)!; r.draw(e, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: lights, items: items, batches: s.batches(t)); e.endEncoding(); let a2 = CACurrentMediaTime(); cb.commit(); cb.waitUntilCompleted()
                 if i == 0 { continue }; let g = cb.gpuEndTime - cb.gpuStartTime; pose += a1 - a0; enc += a2 - a1; gpu += g; worst = max(worst, max(a2 - a0, g)); n += 1 }
-            let b = s.batches(0), tri = b.reduce(0) { $0 + $1.count * $1.model.meshes.reduce(0) { $0 + $1.count / 3 } }
+            var city = 0.0, cityWorst = 0.0; for i in 0..<30 { let t = c.file.duration * (Double(i) + 0.5) / 30; guard let cam = s.camera(t), let cb = r.queue.makeCommandBuffer() else { continue }; let a0 = CACurrentMediaTime()
+                SceneFrame(frame: FrameU(), items: s.actors(t), batches: s.batches(t), city: s.city(t, cam, hour: 12, weather: .extraSunny)).draw(cb, to: out, dt: 1 / 60); let a1 = CACurrentMediaTime(); cb.commit(); cb.waitUntilCompleted(); if i == 0 { continue }; let g = max(a1 - a0, cb.gpuEndTime - cb.gpuStartTime); city += g / 29; cityWorst = max(cityWorst, g) }
+            print(id, String(format: "in the city's light %.1f ms, worst %.1f ms", city * 1000, cityWorst * 1000)); let b = s.batches(0), tri = b.reduce(0) { $0 + $1.count * $1.model.meshes.reduce(0) { $0 + $1.count / 3 } }
             print(id, String(format: "load %.1f s | pose %.1f ms, encode %.1f ms, gpu %.1f ms, worst %.1f ms", load, pose / n * 1000, enc / n * 1000, gpu / n * 1000, worst * 1000), "| map models", b.count, "meshes", b.reduce(0) { $0 + $1.model.meshes.count }, "triangles", tri)
         }
     }

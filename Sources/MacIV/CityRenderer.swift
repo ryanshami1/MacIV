@@ -4,7 +4,9 @@ import simd
 
 struct CityLightU { var at = SIMD4<Float>(), color = SIMD4<Float>(), aim = SIMD4<Float>() }
 /// Everything about the look of the city at one moment, besides what is in it.
-struct CityLook { var light: Light24, sun: SIMD3<Float>, night: Float, time: Float, weather: Weather, camera: ViewCamera, lamps: LampGrid?, water: MTLBuffer?, shadows = true, reflections = true, nearWater = true, drift: Float = 0, beams: [CityLightU] = [], distant: DistantLights? = nil, traffic = true }
+struct CityLook { var light: Light24, sun: SIMD3<Float>, night: Float, time: Float, weather: Weather, camera: ViewCamera, lamps: LampGrid?, water: MTLBuffer?, shadows = true, reflections = true, nearWater = true, drift: Float = 0, beams: [CityLightU] = [], distant: DistantLights? = nil, traffic = true
+    /// A cutscene's own lights, how far each ring of shadows goes, and whether the picture just jumped to another place.
+    var spots: [LightU] = [], reach: [Float] = [24, 90, 340], jumped = false, lampPower: Float = 1 }
 
 /// The lamps near the camera, sorted into squares so each spot only looks at the few that reach it.
 final class LampGrid: @unchecked Sendable {
@@ -74,7 +76,7 @@ private struct PostU { var a = SIMD4<Float>(), near = SIMD4<Float>(), far = SIMD
 /// Draws the city the way GTA IV lights it: one sun or moon with shadows, two ambient lights, lamps, then exposure, glow and colour.
 final class CityRenderer: @unchecked Sendable {
     static let shared = CityRenderer()
-    private static let hdr = MTLPixelFormat.rgba16Float, shadowSize = 2048, reach: [Float] = [24, 90, 340], near: Float = 0.12, far: Float = 7000
+    private static let hdr = MTLPixelFormat.rgba16Float, shadowSize = 2048, near: Float = 0.12, far: Float = 7000
     private let r = Renderer.shared, solid: MTLRenderPipelineState, blend: MTLRenderPipelineState, sky: MTLRenderPipelineState, water: MTLRenderPipelineState, corona: MTLRenderPipelineState, shadow: MTLRenderPipelineState, shadowCut: MTLRenderPipelineState, distant: MTLRenderPipelineState, plain: MTLRenderPipelineState, plainBlend: MTLRenderPipelineState, plainSky: MTLRenderPipelineState
     private let copy: MTLRenderPipelineState, adapt: MTLRenderPipelineState, blur: MTLRenderPipelineState, final: MTLRenderPipelineState
     private let write: MTLDepthStencilState, read: MTLDepthStencilState, none: MTLDepthStencilState, cast: MTLDepthStencilState, shadowMap: MTLTexture, noise: MTLTexture, level: MTLTexture
@@ -137,7 +139,7 @@ final class CityRenderer: @unchecked Sendable {
         var u = CityU(); u.viewProj = cam.viewProj(aspect: aspect, near: Self.near, far: Self.far); u.eye = .init(eye, 1); u.sunDir = .init(look.sun, 0); u.sun = .init(l.sun, 0); u.amb0 = .init(l.ambient0, 0); u.amb1 = .init(l.ambient1, 0); u.corona = .init(l.corona, 0)
         u.sky = .init(l.sky, 0); u.west = .init(l.west, 0); u.east = .init(l.east, 0); u.edge = .init(l.edge, 0); u.cloud = .init(l.cloud, 0); u.water = l.water; u.fog = .init(min(l.fogStart, end * 0.2), end, look.night, look.drift)
         u.skyA = .init(l.skyPower, l.skyExposure, l.azimuthHeight, l.azimuthStrength); u.skyB = .init(l.sunSize, l.sunPower, look.night * max(0, 1 - look.weather.cover * 1.1), look.weather.cover)
-        let grid = look.lamps; u.grid = .init(grid?.corner.x ?? 1e9, grid?.corner.y ?? 1e9, LampGrid.cell, Float(LampGrid.side)); u.split = .init(Self.reach[0], Self.reach[1], look.shadows ? Self.reach[2] : 0, 1 / Float(Self.shadowSize))
+        let grid = look.lamps; u.grid = .init(grid?.corner.x ?? 1e9, grid?.corner.y ?? 1e9, LampGrid.cell, Float(LampGrid.side)); u.split = .init(look.reach[0], look.reach[1], look.shadows ? look.reach[2] : 0, 1 / Float(Self.shadowSize))
         let t = tan(cam.fov * .pi / 360), q = cam.rotation; u.right = .init(q.act([1, 0, 0]), t * aspect); u.up = .init(q.act([0, 0, 1]), t); u.fwd = .init(q.act([0, 1, 0]), look.drift.truncatingRemainder(dividingBy: Signals.round))
 
         let hour = Int(look.time / 60) % 24, batches = f.batches.filter { $0.model.hours >> UInt32(max(0, hour)) & 1 == 1 }
@@ -145,7 +147,7 @@ final class CityRenderer: @unchecked Sendable {
         let items: [Ready] = f.items.map { it in
             let w = it.world * SIMD4<Float>(it.model.center, 1), at = SIMD4<Float>(w.x, w.y, w.z, max(it.model.radius, it.model.wheel.isEmpty ? 0 : 4))
             guard let sk = it.model.skeleton, !it.isWorld else { return .init(item: it, skin: nil, rigid: [it.world], at: at) }
-            let rigid = (it.pose ?? sk.bind).map { it.world * $0 }, skin = zip(rigid, sk.inverseBind).map { $0 * $1 }
+            let rigid = (it.pose ?? sk.bind).map { it.world * $0 }, skin = zip(rigid, sk.inverseBind).enumerated().map { i, x in it.hidden.contains(i) ? simd_float4x4() : x.0 * x.1 }
             return .init(item: it, skin: r.device.makeBuffer(bytes: skin, length: 64 * skin.count), rigid: rigid, at: at)
         }
         var bound: ObjectIdentifier?, picked = false
@@ -167,7 +169,7 @@ final class CityRenderer: @unchecked Sendable {
         if look.shadows {
             let z = look.sun, x = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), z)), y = simd_cross(z, x)
             for k in 0..<3 {
-                let from = k == 0 ? 0 : Self.reach[k - 1] * 0.9, to = Self.reach[k], corner = sqrt(1 + t * t + t * t * aspect * aspect), mid = min(to, (from + to) / 2 * corner * corner), radius = max(to * corner == 0 ? 1 : simd_length(SIMD2(to - mid, to * sqrt(corner * corner - 1))), mid - from)
+                let from = k == 0 ? 0 : look.reach[k - 1] * 0.9, to = look.reach[k], corner = sqrt(1 + t * t + t * t * aspect * aspect), mid = min(to, (from + to) / 2 * corner * corner), radius = max(to * corner == 0 ? 1 : simd_length(SIMD2(to - mid, to * sqrt(corner * corner - 1))), mid - from)
                 let c = eye + q.act([0, 1, 0]) * mid, texel = 2 * radius / Float(Self.shadowSize), sx = (simd_dot(c, x) / texel).rounded() * texel - simd_dot(eye, x), sy = (simd_dot(c, y) / texel).rounded() * texel - simd_dot(eye, y), sz = simd_dot(c - eye, z), deep = radius + 260
                 let m = simd_float4x4(rows: [.init(x / radius, -sx / radius), .init(y / radius, -sy / radius), .init(-z / (deep + radius), (sz + deep) / (deep + radius)), .init(0, 0, 0, 1)])
                 if k == 0 { u.shadow.0 = m } else if k == 1 { u.shadow.1 = m } else { u.shadow.2 = m }
@@ -186,11 +188,12 @@ final class CityRenderer: @unchecked Sendable {
 
         let empty = grid ?? LampGrid([], around: .init(repeating: 1e6)); u.sunDir.w = 1 / Float(size.0); u.corona.w = 1 / Float(size.1)
         let beams = Beams(look.night > 0.02 ? look.beams : [], around: eye, r.device); var fu = FrameU(); fu.eye = u.eye
+        let spots = Array(look.spots.prefix(24)), own = r.device.makeBuffer(length: 16 + 24 * MemoryLayout<LightU>.stride, options: .storageModeShared)!; own.contents().storeBytes(of: Int32(spots.count), as: Int32.self); own.contents().storeBytes(of: look.lampPower, toByteOffset: 4, as: Float.self); spots.withUnsafeBytes { if $0.count > 0 { (own.contents() + 16).copyMemory(from: $0.baseAddress!, byteCount: $0.count) } }
         func begin(_ p: MTLRenderPassDescriptor) -> MTLRenderCommandEncoder? {
             guard let e = cb.makeRenderCommandEncoder(descriptor: p) else { return nil }
             fu.viewProj = u.viewProj; e.setVertexBytes(&fu, length: 208, index: 1)
             e.setVertexBytes(&u, length: MemoryLayout<CityU>.stride, index: 4); e.setFragmentBytes(&u, length: MemoryLayout<CityU>.stride, index: 4); e.setFragmentTexture(noise, index: 3); e.setFragmentTexture(shadowMap, index: 4)
-            e.setFragmentBuffer(empty.lights, offset: 0, index: 5); e.setFragmentBuffer(empty.cells, offset: 0, index: 6); e.setFragmentBuffer(empty.glow, offset: 0, index: 7); e.setFragmentBuffer(beams.lights, offset: 0, index: 8); e.setFragmentBuffer(beams.cells, offset: 0, index: 9); e.setVertexBuffer(empty.lights, offset: 0, index: 5)
+            e.setFragmentBuffer(empty.lights, offset: 0, index: 5); e.setFragmentBuffer(empty.cells, offset: 0, index: 6); e.setFragmentBuffer(empty.glow, offset: 0, index: 7); e.setFragmentBuffer(beams.lights, offset: 0, index: 8); e.setFragmentBuffer(beams.cells, offset: 0, index: 9); e.setFragmentBuffer(own, offset: 0, index: 10); e.setVertexBuffer(empty.lights, offset: 0, index: 5)
             e.setFrontFacing(.counterClockwise); e.setCullMode(.none); bound = nil; return e
         }
         func scene(_ e: MTLRenderCommandEncoder, _ pass: Int, _ list: [StaticBatch], _ things: [Ready], back: MTLCullMode) {
@@ -233,10 +236,12 @@ final class CityRenderer: @unchecked Sendable {
         // The game's scripts tune colour strength and gamma a little further (visualSettings.dat).
         let plain = Self.near / (Self.far - Self.near)
         var post = PostU(a: .init(l.exposure, l.threshold, l.grey, l.bloom), near: .init(min(1.25, l.near.x * 1.29), l.near.y, l.near.z * 1.15, 0), far: .init(min(1.25, l.far.x * 1.29), l.far.y, l.far.z * 1.15, 0), correct: .init(l.correct, look.night), depth: .init(l.depth.x, l.depth.y, plain * Self.far, plain))
-        var range = SIMD4<Float>(l.lumMin, l.lumMax, fresh || settled ? 1 : 1 - exp(-dt * 2.2), 0)
+        var range = SIMD4<Float>(l.lumMin, l.lumMax, fresh || settled || look.jumped ? 1 : 1 - exp(-dt * 2.2), 0)
         pass(level, adapt, load: fresh ? .clear : .load) { $0.setFragmentTexture(small, index: 0); $0.setFragmentBytes(&post, length: MemoryLayout<PostU>.stride, index: 0); $0.setFragmentBytes(&range, length: 16, index: 1) }; fresh = false
         var step = SIMD4<Float>(1 / Float(glowA.width), 0, 1, 0); pass(glowA, blur) { $0.setFragmentTexture(small, index: 0); $0.setFragmentBytes(&step, length: 16, index: 0) }
         step = .init(0, 1 / Float(glowA.height), 0, 0); pass(glowB, blur) { $0.setFragmentTexture(glowA, index: 0); $0.setFragmentBytes(&step, length: 16, index: 0) }
-        pass(out, final) { $0.setFragmentTexture(flat, index: 0); $0.setFragmentTexture(glowB, index: 1); $0.setFragmentTexture(level, index: 2); $0.setFragmentTexture(flatDepth, index: 3); $0.setFragmentBytes(&post, length: MemoryLayout<PostU>.stride, index: 0) }
+        let blurred = f.focus.map { $0.blur > 0 } ?? false; if blurred { Lens.shared.fit(out.width, out.height) }
+        pass(blurred ? Lens.shared.color : out, final) { $0.setFragmentTexture(flat, index: 0); $0.setFragmentTexture(glowB, index: 1); $0.setFragmentTexture(level, index: 2); $0.setFragmentTexture(flatDepth, index: 3); $0.setFragmentBytes(&post, length: MemoryLayout<PostU>.stride, index: 0) }
+        if blurred, let focus = f.focus { Lens.shared.apply(cb, flatDepth, near: Self.near, far: Self.far, focus, to: out) } else { Lens.shared.measure(cb, flatDepth, near: Self.near, far: Self.far) }
     }
 }

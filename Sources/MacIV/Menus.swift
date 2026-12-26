@@ -10,6 +10,9 @@ struct Menus: Commands {
         CommandMenu("Start") {
             Button("Go to Start") { go(.start) }.keyboardShortcut("1").disabled(!ready)
             Divider()
+            Button("Check for Updates…") { model.stop(); if ready { go(.start) }; model.lookForUpdate(aloud: true) }
+            Toggle("Look for Updates Every Day", isOn: Binding { Updates.wanted } set: { Updates.wanted = $0; model.objectWillChange.send() })
+            Divider()
             Button("Change Game Folder…") { model.stop(); model.chooseFolder() }.keyboardShortcut("o")
         }
         CommandMenu("Cutscenes") {
@@ -58,6 +61,12 @@ private struct PlayerMenu: View {
         Picker("Speed", selection: $player.speed) { Text("¼×").tag(0.25); Text("½×").tag(0.5); Text("1×").tag(1.0); Text("2×").tag(2.0) }
         Divider()
         Toggle("Free Camera", isOn: $player.free).keyboardShortcut("c", modifiers: [])
+        Button("Photo Mode") { if player.photo.on { player.photo.on = false } else { player.openPhoto() } }.keyboardShortcut("p", modifiers: [])
+        Button("Save a Clip…") { if player.clip == nil { player.openClip() } else { player.saveClip() } }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(player.stage == nil || player.saving != nil || player.photo.on)
+        Toggle("Shadows, Sky and Sea", isOn: $player.effects)
+        Picker("Time of Day", selection: $player.hour) { Text("Early Morning").tag(Float(6.5)); Text("Noon").tag(Float(12)); Text("Evening").tag(Float(18.75)); Text("Night").tag(Float(23)) }.disabled(!player.effects)
+        Picker("Weather", selection: $player.weather) { ForEach(Weather.allCases) { Text($0.title.capitalized).tag($0) } }.disabled(!player.effects)
+        Divider()
         Toggle("Subtitles", isOn: $player.showText).keyboardShortcut("s")
         Toggle("Sound", isOn: Binding { !player.muted } set: { player.muted = !$0 }).keyboardShortcut("m", modifiers: [.command, .shift])
     }
@@ -70,6 +79,7 @@ private struct SandboxMenu: View {
         Toggle("Let Time Pass", isOn: $stage.flowing)
         Toggle("Traffic and People", isOn: $stage.alive)
         Toggle("Shadows and Reflections", isOn: $stage.effects)
+        Button("Photo Mode") { if stage.photo.on { stage.photo.on = false } else { stage.openPhoto() } }.disabled(stage.film != nil && stage.reel.exporting != nil || stage.quest != nil)
         Picker("Weather", selection: $stage.weather) { ForEach(Weather.allCases) { Text($0.title.capitalized).tag($0) } }
         Divider()
         if stage.film == nil { Button("New Scene") { stage.open(nil) }.keyboardShortcut("n") } else { Button("Play or Pause Scene") { stage.play() }; Button("Camera Here") { stage.shoot() }.keyboardShortcut("k"); Button("Save Scene as Video…") { stage.exportFilm() }; Button("Finish Scene") { stage.closeFilm() } }

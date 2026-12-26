@@ -16,11 +16,12 @@ Checked against The Complete Edition: 344 cutscenes (GTA IV, The Lost and Damned
 
 ## Not drawn yet, in any cutscene
 
-- the sea and other water
-- particle effects (smoke, fire, blood, muzzle flashes), shadows, weather and time of day
+- particle effects (smoke, fire, blood, muzzle flashes) and falling rain
 - watches and bracelets that the game adds to a character as separate pieces (hats, glasses and earpieces do show)
 - pictures on TV screens, which stay white
 - vehicle paint may not be the colour the game picks
+
+The game's files don't say at what time or in what weather a cutscene plays, so *city light* starts at noon on a clear day and the brightness of lamps in rooms is MacIV's own choice. Rooms don't get darker at night. *Plain light* has no shadows, sky or sea.
 
 A few characters jump for a single frame in the game's own data, for example in `TBoGT/bh02_ba`. MacIV plays that as it is.
 
@@ -38,7 +39,7 @@ A few characters jump for a single frame in the game's own data, for example in 
 ## Playing in the game
 
 - It needs Liberty Pro Max. Liberty Recompiled isn't supported.
-- Every mission begins from a new game, so weapons, contacts, bridges or a car from earlier missions can be missing. Only a few missions have been tried in the game, and none all the way through.
+- Every mission begins from a new game, so weapons, contacts or a car from earlier missions can be missing. Only a few missions have been tried in the game, and none all the way through.
 - The sandbox in the game has been tried with GTA IV itself, not with the episodes. You carry one weapon of each kind at a time, as always in the game.
 - For the episodes you choose the episode in the game's menu yourself, and the opening credits play first.
 - In missions you make, *get in this car* and *drive this car somewhere* haven't been tried in the game yet. Objects, Garry's Mod models, poses and car paths don't come along. Missions you make are for GTA IV itself, not the episodes.
@@ -58,6 +59,7 @@ A few characters jump for a single frame in the game's own data, for example in 
 
 ## Mods and editing
 
+- Plugins (`.asi`, `.dll`) don't run in Liberty Pro Max, and it takes no changes to the episodes' IMG archives.
 - In RPF archives (the player's clothes, and sounds) files can be replaced, but not added or removed.
 - Sounds can't be made from WAV or MP3 files; only files already in the game's format can go in.
 - Models can be exported to OBJ, but not made from it.

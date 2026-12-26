@@ -61,9 +61,10 @@ struct Search: View { let hint: String; @Binding var text: String
         .padding(.horizontal, 10).frame(height: 32).background(Color.white.opacity(0.92)).environment(\.colorScheme, .light) } }
 struct Heading: View { let t: String; init(_ t: String) { self.t = t }; var body: some View { Text(t).font(.light(20)).foregroundStyle(.white).padding(.top, 10) } }
 /// Draggable flat bar.
-struct Scrub: View { let value: Double, total: Double; let set: (Double) -> Void
+struct Scrub: View { let value: Double, total: Double; var marked: (Double, Double)?; let set: (Double) -> Void
     var body: some View { GeometryReader { g in ZStack(alignment: .leading) {
         Rectangle().fill(Color.white.opacity(0.22)).frame(height: 4); Rectangle().fill(Metro.accent).frame(width: g.size.width * min(1, value / max(total, 0.001)), height: 4)
+        if let m = marked { Rectangle().fill(Metro.orange).frame(width: max(3, g.size.width * (m.1 - m.0) / max(total, 0.001)), height: 8).offset(x: g.size.width * m.0 / max(total, 0.001)) }
         Rectangle().fill(.white).frame(width: 10, height: 18).offset(x: (g.size.width - 10) * min(1, value / max(total, 0.001)))
     }.frame(maxHeight: .infinity).contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { set(max(0, min(1, $0.location.x / g.size.width)) * total) }) }.frame(height: 24)
         .accessibilityElement().accessibilityLabel("position").accessibilityValue(value.clock).accessibilityAdjustableAction { set(max(0, min(total, value + ($0 == .increment ? 5 : -5)))) } } }

@@ -17,8 +17,23 @@ import simd
     var quiet = false { didSet { audio.volume = muted || quiet ? 0 : 1 } }
     private(set) var stage: Stage?
     private(set) var time = 0.0
+    /// The city's light, with shadows, sky and sea; without it the scene is lit in a plain way. The game's files don't say at what time a scene plays, so that is the user's choice.
+    @Published var effects = CutscenePlayer.kept("sceneEffects", true) { didSet { keep("sceneEffects", effects) } }
+    @Published var hour = CutscenePlayer.kept("sceneHour", Float(12)) { didSet { keep("sceneHour", hour) } }
+    @Published var weather = Weather(rawValue: CutscenePlayer.kept("sceneWeather", 0)) ?? .extraSunny { didSet { keep("sceneWeather", weather.rawValue) } }
+    private static var tests: Bool { CommandLine.arguments.contains("--unsaved") }
+    private static func kept<T>(_ k: String, _ usual: T) -> T { tests ? usual : UserDefaults.standard.object(forKey: k) as? T ?? usual }
+    private func keep(_ k: String, _ v: Any) { if !Self.tests { UserDefaults.standard.set(v, forKey: k) } }
+    let photo = PhotoMode()
+    @Published var clip: Clip?
+    @Published var saving: Double?
+    @Published private(set) var note = ""
+    var stopSaving = false
+    private(set) var sound: Sound?
+    func say(_ s: String) { note = s; Task { try? await Task.sleep(for: .seconds(6)); if note == s { note = "" } } }
+    private var aspect: Float = 1.6
     private let audio = AudioOut(), lines: [(Subtitle, String)]
-    private var camera = FreeCamera(), hasSound = false, tick = 0.0, closed = false
+    var camera = FreeCamera(), hasSound = false, tick = 0.0, closed = false
     /// Waits at this moment while playing, to take a picture of an exact frame.
     var hold: Double?
     var onExit: (() -> Void)?, onEnd: (() -> Void)?, log: ((String) -> Void)?
@@ -33,46 +48,61 @@ import simd
             async let sound = Task.detached(priority: .userInitiated) { Sound.timeline(c) }.value
             let s = await Task.detached(priority: .userInitiated) { Stage(c, assets, progress: say) }.value, x = await sound
             guard let self, !self.closed else { return }
-            self.stage = s; self.audio.load(x); self.hasSound = x != nil; self.silent = x == nil
+            self.stage = s; self.sound = x; self.audio.load(x); let l = assets.lib; self.photo.name = { [weak self] in (self?.cut.name ?? "cutscene") + " photo" }; self.photo.guardFolder = { try Exporter.check($0, l) }
+            self.photo.take = { [weak self] w in guard let self, let c = self.view(self.time) else { return nil }; let h = Int((Float(w) / self.aspect).rounded()) & ~1; var f = self.frame(self.time, c, aspect: Float(w) / Float(h)); f.focus = self.photo.focus; return f.picture(w, h) }
+            self.hasSound = x != nil; self.silent = x == nil
             self.status = s.camera(0) == nil ? "the game has no animation for this scene, so it can't be played" : nil
             if autoplay, self.status == nil { self.play() }
         }
     }
-    func close() { closed = true; playing = false; audio.set(playing: false); audio.load(nil); stage = nil }
+    func close() { closed = true; playing = false; stopSaving = true; audio.set(playing: false); audio.load(nil); stage = nil }
 
     func play() { guard stage != nil, status == nil else { return }; if time >= duration - 0.05 { seek(0) }; audio.seek(time); audio.set(playing: true); playing = true }
     func pause() { playing = false; audio.set(playing: false) }
     func toggle() { playing ? pause() : play() }
     func seek(_ t: Double) { time = max(0, min(duration, t)); shown = time; audio.seek(time); subtitle() }
+    func text(_ t: Double) -> String { lines.last { $0.0.start <= t && t < $0.0.start + $0.0.length }?.1 ?? "" }
+    /// Where the camera is at a moment: flown, or as the scene has it.
+    func view(_ t: Double) -> ViewCamera? { free ? camera.view : stage?.camera(t) }
+    func frame(_ t: Double, _ cam: ViewCamera, aspect: Float) -> SceneFrame {
+        guard let stage else { return SceneFrame(frame: FrameU()) }; return SceneFrame(frame: stage.frameUniforms(cam, aspect: aspect), lights: stage.lights(t), items: stage.actors(t), batches: stage.batches(t), city: effects ? stage.city(t, cam, hour: hour, weather: weather) : nil)
+    }
+    func openPhoto() { guard let c = view(time), status == nil else { return }; pause(); clip = nil; free = true; photo.left = { [weak self] in self?.camera.fov = $0 }; photo.open(c.fov) }
     private func subtitle() {
-        let l = lines.last { $0.0.start <= time && time < $0.0.start + $0.0.length }?.1 ?? ""; if l != line { line = l }
+        let l = text(time); if l != line { line = l }
     }
 
     func render(aspect: Float, dt: Double) -> SceneFrame? {
-        guard let stage else { return nil }
+        guard let stage, saving == nil else { return nil }; self.aspect = aspect
         if playing {
             time += dt * speed
             if hasSound, audio.running {          // follow the sound card; nudge small differences, jump over big ones
                 let d = audio.time - time; drift = max(drift, abs(d)); time += abs(d) > 0.12 ? d : d * 0.08
             }
             if let hold { time = min(time, hold) }
-            time = max(0, time); if time >= duration { time = duration; log?("finished at \(String(format: "%.2f", time)) of \(String(format: "%.2f", duration))"); pause(); shown = time; if let onEnd { Task { @MainActor in onEnd() } } }
+            if let c = clip, c.recording { if time < c.end, c.flight.last.map({ $0.t < time }) ?? true { clip!.flight.append(.init(t: time, eye: camera.eye, yaw: camera.yaw, pitch: camera.pitch, fov: camera.fov)) } else if time >= c.end { time = c.end; land(); say("camera recorded, now save the video") } }
+            time = max(0, time); if time >= duration { time = duration; log?("finished at \(String(format: "%.2f", time)) of \(String(format: "%.2f", duration))"); pause(); shown = time; if let onEnd, clip == nil { Task { @MainActor in onEnd() } } }
             frames += 1; worst = max(worst, dt)
         }
         tick += dt
         if tick > 0.1 { tick = 0; if playing { shown = time }; subtitle() }
         if let log, playing, frames >= 60 { log(String(format: "t %.2f sound %.2f level %.3f worst frame %.0f ms drift %.0f ms", time, audio.time, audio.level, worst * 1000, drift * 1000)); frames = 0; worst = 0; drift = 0 }
         if free { camera.move(Float(dt)) }
-        guard let cam = free ? camera.view : stage.camera(time) else { return nil }
-        return SceneFrame(frame: stage.frameUniforms(cam, aspect: aspect), lights: stage.lights(time), items: stage.actors(time), batches: stage.batches(time))
+        if photo.on { camera.fov = photo.fov }
+        guard let cam = view(time) else { return nil }
+        var f = frame(time, cam, aspect: aspect); if photo.on { f.focus = photo.focus }; return f
     }
     func drag(_ dx: Float, _ dy: Float, pan: Bool) { if free { camera.look(dx, dy) } }
     func scroll(_ d: Float) { if free { camera.pace = max(0.5, min(60, camera.pace * exp(d * 0.01))) } }
+    func click(_ x: Float, _ y: Float) { if photo.on { photo.look(x, y) } }
     func key(_ k: UInt16, down: Bool, shift: Bool) -> Bool {
         camera.fast = shift
         if FreeCamera.codes.contains(k) { if down { if free { camera.keys.insert(k) } } else { camera.keys.remove(k) }; return true }
         guard down else { return true }
+        if photo.on { switch k { case 53, 35: photo.on = false; case 4: photo.bare.toggle(); default: return false }; return true }
+        if saving != nil { return true }
         switch k {
+        case 35: openPhoto(); case 53 where clip != nil: if clip!.recording { land() } else { clip = nil }
         case 49: toggle(); case 123: seek(time - 5); case 124: seek(time + 5); case 8: free.toggle(); case 53: onExit?()
         default: return false }
         return true

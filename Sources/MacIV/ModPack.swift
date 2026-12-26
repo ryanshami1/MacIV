@@ -11,7 +11,10 @@ struct ModPlan: Identifiable {
     var plugins: [String] { items.filter { i in i.source != nil && !i.pick.isEmpty && (i.program || ([i.file] + i.pick.map { i.spots[$0].name }).contains { Self.code.contains(($0 as NSString).pathExtension.lowercased()) }) }.map(\.file) }
     private static let code: Set<String> = ["asi", "dll", "exe", "com", "scr", "bat", "cmd", "cs", "vb", "lua"]
 
-    func writes() throws -> [Write] { try items.flatMap { i in let d = try i.source.map { try Data(contentsOf: $0, options: .mappedIfSafe) }; return i.pick.sorted().map { Write(archive: i.spots[$0].archive, name: i.spots[$0].name, data: d) } } }
+    /// Why a change can't be made in the place chosen for mods, or nil.
+    static func refusal(_ i: Item, _ k: Int, port: Bool) -> String? { port ? PortMods.refusal(i.spots[k].archive, i.spots[k].name, removing: i.source == nil, program: i.program) : nil }
+    func count(port: Bool) -> Int { items.reduce(0) { n, i in n + i.pick.filter { Self.refusal(i, $0, port: port) == nil }.count } }
+    func writes(port: Bool = false) throws -> [Write] { try items.flatMap { i in let d = try i.source.map { try Data(contentsOf: $0, options: .mappedIfSafe) }; return i.pick.sorted().filter { Self.refusal(i, $0, port: port) == nil }.map { Write(archive: i.spots[$0].archive, name: i.spots[$0].name, data: d) } } }
     func discard() { if let temp { try? FileManager.default.removeItem(at: temp) } }
 
     static let packs = ["zip", "oiv", "rar", "7z"]

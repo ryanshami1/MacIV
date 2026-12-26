@@ -19,6 +19,13 @@ struct Script {
         func jump(_ to: Int) -> [UInt8] { [34] + (0..<4).map { UInt8(truncatingIfNeeded: to >> (8 * $0)) } }; let n = Int(code[at + 1]) + 2; guard n >= 5 else { return }; let w = Array(new.utf8) + [0], to = code.count
         code += [67, UInt8(w.count)] + w + jump(at + n); code.replaceSubrange(at..<at + n, with: jump(to) + [UInt8](repeating: 0, count: n - 5))
     }
+    /// Where the script says how many islands are open, and what it says: a number, or nil for one worked out on the way. The police block the bridges until it is 3.
+    var islands: [(at: Int, size: Int, value: Int?)] {
+        let set: [UInt8] = [45, 2, 0, 0x5B, 0x66, 0x64, 0x1B]; guard code.count > 12 else { return [] }
+        return (0..<code.count - 12).compactMap { i in guard code[i] == 40, code[i + 1] == 0x6B, code[i + 2] == 1 else { return nil }; for n in [1, 2] where i + 3 + n + 7 <= code.count && Array(code[(i + 3 + n)..<(i + 10 + n)]) == set { return (i + 3, n, n == 1 ? Int(code[i + 3]) - 96 : code[i + 4] == 7 ? 96 - Int(code[i + 3]) : nil) }; return nil }
+    }
+    /// Opens all of them from the start and keeps them open.
+    mutating func openBridges() { for s in islands { code.replaceSubrange(s.at..<s.at + s.size, with: s.size == 1 ? [99] : [93, 7]) } } // 3, or minus 3 turned round where there is room for two
     func data(_ key: GameKey) -> Data { var h = head; let n = code.count; for k in 0..<4 { h[4 + k] = UInt8(truncatingIfNeeded: n >> (8 * k)) }; return h + (locked ? key.encrypt(Data(code)) : Data(code)) + rest }
 }
 
@@ -29,11 +36,13 @@ enum Play {
     static var app: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) }
     static let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MacIV/Play")
     private static let archive = "common/data/cdimages/script.img"
+    /// Where the changed copy goes. The name sorts after every other mod's, because the last one wins.
+    static let mine = "gtaiv/drive_c/mods/~MacIV"
     static func prefix(_ e: Episode) -> String { switch e { case .iv: return "M_"; case .tlad: return "E1M_"; case .tbogt: return "E2M_" } }
 
     /// Writes the changed copy: the first mission of a new game becomes this one.
     static func prepare(_ m: Mission, _ lib: GameLibrary, in home: URL = home) throws {
-        if m.number == 1 { try clear(home); return }
+        if m.number == 1 { try write(m.episode, lib, home) { _ in true }; return }
         try write(m.episode, lib, home) { s in let p = prefix(m.episode), w = s.words(); guard let a = w.firstIndex(where: { $0.text == p + "1" }), a + 1 < w.count, let b = w.firstIndex(where: { $0.text == p + "\(m.number)" }), b + 1 < w.count, m.id == m.episode.rawValue + w[b + 1].text.lowercased() else { return false }
             let label = w[b].text, script = w[b + 1].text; s.replace(w[a].at, label); s.replace(w[a + 1].at, script); return true }
     }
@@ -59,12 +68,13 @@ enum Play {
         a.word(c.name); a.call(0x53591DD7, 1, 0); until(0x5DE43980); a.int(0); a.call(0x4E68316C, 1, 0); a.call(0x1D8C324A, 0, 0); a.int(500); a.call(0x04D72200, 1, 0); until(0x4ECE1AD2); a.word(c.name); a.call(0x62EF058E, 1, 0)
         a.int(500); a.call(0x04D72200, 1, 0); a.get(index); a.int(1); a.call(0x1A6203EA, 2, 0); let rest = a.label(); a.mark(rest); wait(100); a.jump(rest); return a.script(locals: 8, key)
     }
-    private static func clear(_ home: URL) throws { let f = FileManager.default; for n in ["gtaiv/drive_c/mods/MacIV", "game"] { let u = home.appendingPathComponent(n); if f.fileExists(atPath: u.path) { try f.removeItem(at: u) } } }
+    private static func clear(_ home: URL) throws { let f = FileManager.default; for n in [mine, "gtaiv/drive_c/mods/MacIV", "game"] { let u = home.appendingPathComponent(n); if f.fileExists(atPath: u.path) { try f.removeItem(at: u) } } }
     private static func write(_ e: Episode, _ lib: GameLibrary, _ home: URL, _ more: [ArchiveOp] = [], _ change: (inout Script) -> Bool) throws {
-        try clear(home); let f = FileManager.default, file = e.rawValue + archive, to = home.appendingPathComponent(e == .iv ? "gtaiv/drive_c/mods/MacIV" : "game").appendingPathComponent(file)
+        try clear(home); let f = FileManager.default, file = e.rawValue + archive, to = home.appendingPathComponent(e == .iv ? mine : "game").appendingPathComponent(file)
         guard let main = lib.archive(file)["main.sco"], var s = Script(main.load(), lib.key), change(&s) else { throw ViewerError("MacIV can't find where the game starts its missions.") }
+        s.openBridges(); let others = ["elizabeta2.sco"].compactMap { n in lib.archive(file)[n].flatMap { Script($0.load(), lib.key) }.map { t in var t = t; t.openBridges(); return ArchiveOp(name: n, data: t.data(lib.key)) } }
         if e == .iv { try f.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true) } else { try links(lib.root, home.appendingPathComponent("game"), around: file) }
-        try f.copyItem(at: lib.root.appendingPathComponent(file), to: to); try f.setAttributes([.posixPermissions: 0o644], ofItemAtPath: to.path); try Rewriter.apply([ArchiveOp(name: "main.sco", data: s.data(lib.key))] + more, to: to, lib.key)
+        try f.copyItem(at: lib.root.appendingPathComponent(file), to: to); try f.setAttributes([.posixPermissions: 0o644], ofItemAtPath: to.path); try Rewriter.apply([ArchiveOp(name: "main.sco", data: s.data(lib.key))] + others + more, to: to, lib.key)
     }
     /// A folder that leads to the installed game's files, all but one, which is left out for a changed copy. Liberty Pro Max reads changed archives of the main game from its mods folder, but not those of the episodes.
     private static func links(_ game: URL, _ to: URL, around file: String) throws {
@@ -76,6 +86,12 @@ enum Play {
         let f = FileManager.default, user = "gtaiv/drive_c/Documents and Settings/Player/Local Settings/Application Data/Rockstar Games/GTA IV", here = home.appendingPathComponent(user), theirs = f.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(user)
         let mine = here.appendingPathComponent("Settings"), old = theirs.appendingPathComponent("Settings"); if !f.fileExists(atPath: mine.path), f.fileExists(atPath: old.path) { try f.createDirectory(at: here, withIntermediateDirectories: true); try f.copyItem(at: old, to: mine) }
         let aside = home.appendingPathComponent("earlier saves"); for u in (f.enumerator(at: here.appendingPathComponent("savegames"), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []) where u.lastPathComponent.uppercased().hasPrefix("SGTA") { try f.createDirectory(at: aside, withIntermediateDirectories: true); try f.moveItem(at: u, to: aside.appendingPathComponent("\(Int(Date().timeIntervalSince1970)) \(u.lastPathComponent)")) }
+    }
+    /// Lets the player's Liberty Pro Max mods work here too, unless they have mods switched off there. Only links are made and removed, never the mods themselves.
+    static func bring(_ mods: PortMods, on: Bool, in home: URL = home) throws {
+        let f = FileManager.default, here = home.appendingPathComponent("gtaiv/drive_c/mods"); try f.createDirectory(at: here, withIntermediateDirectories: true)
+        for n in try f.contentsOfDirectory(atPath: here.path) { let u = here.appendingPathComponent(n); if (try? f.destinationOfSymbolicLink(atPath: u.path)) != nil { try f.removeItem(at: u) } }
+        if on { for m in mods.list() where !f.fileExists(atPath: here.appendingPathComponent(m.name).path) { try f.createSymbolicLink(at: here.appendingPathComponent(m.name), withDestinationURL: mods.dir.appendingPathComponent(m.name)) } }
     }
     static func known(_ m: String, _ lib: GameLibrary) -> Bool { [".wdd", ".wft"].contains { lib.find(m + $0, .iv) != nil } }
     @MainActor static func open(_ q: Quest, _ lib: GameLibrary) async throws { try await open(.iv, lib) { try prepare(q, lib) } }
@@ -92,7 +108,7 @@ enum Play {
     @MainActor private static func open(_ e: Episode, _ lib: GameLibrary, _ more: [String: String] = [:], _ ready: @escaping @Sendable () throws -> Void) async throws {
         guard let app else { throw ViewerError("Playing a mission needs Liberty Pro Max, which isn't on this Mac.") }
         if !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty { throw ViewerError("Liberty Pro Max is already open. Close it first, then play the mission.") }
-        try await Task.detached(priority: .userInitiated) { try settle(); try ready() }.value
+        try await Task.detached(priority: .userInitiated) { try settle(); try bring(PortMods(), on: UserDefaults(suiteName: id)?.object(forKey: "Mods") as? Bool ?? true); try ready() }.value
         let c = NSWorkspace.OpenConfiguration(); c.arguments = ["--no-launcher", "--game-dir", folder(e, lib).path] + (e == .iv ? [] : ["--", "-episode", e == .tlad ? "1" : "2"])
         c.environment = looks(UserDefaults(suiteName: id)).merging(["XDG_DATA_HOME": home.path, "GTAIV_MODS": "1", "GTAIV_SKIP_INTRO": "1", "GTAIV_FULLSCREEN": "desktop", "GTAIV_CONTINUE": "1", "GTAIV_EPISODES": e == .iv ? "0" : "1"]) { $1 }.merging(more) { $1 }; c.createsNewApplicationInstance = true
         _ = try await NSWorkspace.shared.openApplication(at: app, configuration: c)

@@ -34,6 +34,15 @@ enum Page: String { case start, cutscenes, missions, sandbox, files, mods }
     @Published var busy = false
     @Published var plan: ModPlan?
     @Published var version = 0
+    /// Whether mods go to Liberty Pro Max's own folder, or into the game's files.
+    @Published var toPort = UserDefaults.standard.object(forKey: "modsToPort") as? Bool ?? true { didSet { if !CommandLine.arguments.contains("--unsaved") { UserDefaults.standard.set(toPort, forKey: "modsToPort") } } }
+    /// A newer MacIV on GitHub, if there is one.
+    @Published private(set) var newer: String?
+    /// `aloud` also says so when there is nothing new, for the menu.
+    func lookForUpdate(aloud: Bool = false) {
+        if let v = option("--newer") { newer = v; return }; if !aloud, CommandLine.arguments.contains("--unsaved") { return }
+        Task { do { newer = try await Updates.look(now: aloud); if aloud { say(newer.map { "MacIV \($0) is out. The start page has a link to it." } ?? "MacIV \(Updates.current) is the newest version.") } } catch { if aloud { say((error as? ViewerError)?.localizedDescription ?? "GitHub couldn't be reached. Check your internet connection.") } } }
+    }
     var shop: Workshop?
     private(set) var lib: GameLibrary!, assets: Assets!, index = GameIndex(), scenes: [SceneInfo] = []
 
@@ -43,7 +52,7 @@ enum Page: String { case start, cutscenes, missions, sandbox, files, mods }
     private func option(_ n: String) -> String? { let a = CommandLine.arguments; return a.firstIndex(of: n).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
 
     func start() {
-        guard case .idle = phase else { return }
+        guard case .idle = phase else { return }; lookForUpdate()
         if let p = option("--game") { open(URL(fileURLWithPath: p)); return }
         if let s = option("--setup") { if s == "none" { phase = .setup(Needs()) } else if s == "game" { phase = .setup(Needs(game: Needs.now().game)) } else { phase = .setup(Needs.now(fresh: true)) }; return }
         let n = Needs.now(); if n.met, let u = n.game { open(u) } else { phase = .setup(n) }
@@ -223,6 +232,7 @@ struct StartView: View {
     private func n(_ k: Kind) -> String { model.index.items.lazy.filter { $0.kind == k }.count.formatted() }
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 26) {
+            if let v = model.newer { HStack(spacing: 14) { Text("MacIV \(v) is out").font(.light(20)); Text("you have \(Updates.current)").font(.plain(13)).foregroundStyle(.white.opacity(0.8)); Spacer(); Flat(title: "see what's new", icon: "arrow.up.right", color: .white.opacity(0.22)) { NSWorkspace.shared.open(Updates.page) } }.padding(.horizontal, 14).frame(width: 624, height: 52).background(Metro.emerald) }
             HStack(alignment: .top, spacing: 8) {
                 Tile(title: "cutscenes", value: "\(model.scenes.count)", icon: "play", color: Metro.cobalt, wide: true) { model.page = .cutscenes }
                 Tile(title: "models", value: n(.model), icon: Metro.icon(.model), color: Metro.cyan) { model.browse(.model) }

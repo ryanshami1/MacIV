@@ -154,15 +154,15 @@ final class Assets: @unchecked Sendable {
             return g
         }
     }
-    func surroundings(_ p: [SIMD3<Float>], _ e: Episode, radius: Float = 220, removing: [(SIMD3<Float>, String)]) -> [StaticBatch] {
-        var groups: [String: (MapObject, [simd_float4x4])] = [:]
-        for i in world(e).around(p, radius: radius, removing: removing) { groups[i.object.name, default: (i.object, [])].1.append(i.transform) }
+    func surroundings(_ p: [SIMD3<Float>], _ e: Episode, radius: Float = 220, removing: [(SIMD3<Float>, String)]) -> (batches: [StaticBatch], lamps: LampGrid) {
+        var groups: [String: (MapObject, [simd_float4x4])] = [:], inside = Set<String>(), lamps: [CityLightU] = []
+        for i in world(e).around(p, radius: radius, far: 2600, removing: removing) { if i.indoors { inside.insert(i.object.name) }; groups[i.object.name, default: (i.object, [])].1.append(i.transform) }
         let list = groups.sorted { $0.key < $1.key }.map(\.value); var out = [StaticBatch?](repeating: nil, count: list.count); let l = NSLock()
         DispatchQueue.concurrentPerform(iterations: list.count) { i in autoreleasepool {
             let (o, at) = list[i], g = self.mapModel(o, e); if g.meshes.isEmpty { return }
-            if let b = gpu.device.makeBuffer(bytes: at, length: at.count * 64) { l.lock(); out[i] = StaticBatch(model: g, buffer: b, count: at.count); l.unlock() }
+            if let b = gpu.device.makeBuffer(bytes: at, length: at.count * 64) { let lit = g.lamps.isEmpty ? [] : at.flatMap { m in g.lamps.compactMap { $0.placed(m, always: inside.contains(o.name)) } }; l.lock(); var s = StaticBatch(model: g, buffer: b, count: at.count); s.indoors = inside.contains(o.name); out[i] = s; lamps += lit; l.unlock() }
         } }
-        return out.compactMap { $0 }
+        return (out.compactMap { $0 }, LampGrid(lamps, around: p.reduce(.zero, +) / Float(max(1, p.count))))
     }
 
     /// The city around one point: detailed nearby, stand-ins out to `far`, and the lamps.

@@ -75,7 +75,15 @@ static Lit lamps(float3 rel, float3 N, float3 V, float power, constant City& c, 
     float nl = saturate(dot(N, L)); o.diffuse += q.color.rgb * a * nl; o.spec += q.color.rgb * a * nl * pow(saturate(dot(L, R)), power); }
   return o;
 }
-fragment float4 cityFragment(VOut i [[stage_in]], bool front [[front_facing]], constant City& c [[buffer(4)]], constant Draw& d [[buffer(3)]], const device CityLight* ls [[buffer(5)]], const device ushort* cells [[buffer(6)]], const device float4* glow [[buffer(7)]], const device CityLight* bs [[buffer(8)]], const device ushort* bcells [[buffer(9)]],
+// The lights a cutscene brings along.
+struct SceneLights { int count; float lamp; int b; int d; Light l[24]; };
+static Lit sceneLights(float3 rel, float3 N, float3 V, float power, constant City& c, constant SceneLights& s) {
+  Lit o = { float3(0), float3(0) }; float3 R = reflect(-V, N);
+  for (int i = 0; i < s.count; i++) { Light q = s.l[i]; float3 L = q.posRange.xyz - c.eye.xyz - rel; float d = length(L), a = saturate(1 - d / q.posRange.w); if (a <= 0) continue; L /= max(d, 1e-3);
+    a *= a * smoothstep(q.dirCos.w, mix(q.dirCos.w, 1.0, 0.5), dot(-L, q.dirCos.xyz)); float nl = saturate(dot(N, L) * 0.85 + 0.15); o.diffuse += q.color.rgb * a * nl; o.spec += q.color.rgb * a * nl * pow(saturate(dot(L, R)), power); }
+  return o;
+}
+fragment float4 cityFragment(VOut i [[stage_in]], bool front [[front_facing]], constant City& c [[buffer(4)]], constant Draw& d [[buffer(3)]], const device CityLight* ls [[buffer(5)]], const device ushort* cells [[buffer(6)]], const device float4* glow [[buffer(7)]], const device CityLight* bs [[buffer(8)]], const device ushort* bcells [[buffer(9)]], constant SceneLights& own [[buffer(10)]],
     texture2d<float> diff [[texture(0)]], texture2d<float> nm [[texture(1)]], texture2d<float> sm [[texture(2)]], texture2d<float> noise [[texture(3)]], depth2d_array<float> shadows [[texture(4)]]) {
   if (c.depth.w > 0 && i.world.z + c.eye.z < 0.0) discard_fragment();
   float4 t = d.hasDiffuse ? diff.sample(wrapS, i.uv) : float4(0.55, 0.55, 0.55, 1);
@@ -96,7 +104,8 @@ fragment float4 cityFragment(VOut i [[stage_in]], bool front [[front_facing]], c
   float3 light = (c.amb0.rgb + c.amb1.rgb * saturate(0.5 - 0.5 * N.z)) * ao + c.sun.rgb * nl * sh;
   float3 R = reflect(-V, N), spec = c.sun.rgb * sh * nl * pow(saturate(dot(R, c.sunDir.xyz)), power) * gloss;
   Lit l = lamps(i.world, N, V, power, c, ls, cells); light += l.diffuse; spec += l.spec * gloss;
-  Lit bl = beams(i.world, N, V, power, c, bs, bcells); light += bl.diffuse + streetGlow(i.world, N, c, glow) * ao; spec += bl.spec * gloss;
+  Lit bl = beams(i.world, N, V, power, c, bs, bcells); light += l.diffuse * (own.lamp - 1); spec += l.spec * gloss * (own.lamp - 1); light += bl.diffuse + streetGlow(i.world, N, c, glow) * ao; spec += bl.spec * gloss;
+  Lit sl = sceneLights(i.world, N, V, power, c, own); light += sl.diffuse; spec += sl.spec * gloss;
   if (mirror > 0.001) { float f = 1 - abs(dot(N, V)); f *= f; f = f * f * 0.75 + 0.25; float3 r = R; float up = saturate(r.z * 5 + 0.35); r.z = max(r.z, 0.03);
     spec += skyColor(normalize(r), c, noise, false) * f * up * mirror * 10 * ao * 0.5; }
   float3 o = t.rgb * light + spec;

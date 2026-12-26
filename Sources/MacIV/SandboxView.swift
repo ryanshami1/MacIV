@@ -1,6 +1,11 @@
 import MetalKit
 import SwiftUI
 
+/// Shows either the whole sandbox or, in photo mode, nothing but the picture.
+private struct SandboxShell<V: View>: View {
+    @ObservedObject var photo: PhotoMode; let stage: SandboxStage; @ViewBuilder let full: () -> V
+    var body: some View { if photo.on { ZStack { SceneView(source: stage, clear: Stage.clear); PhotoBar(photo: photo) } } else { full() } }
+}
 /// The whole window: the city, with a flat panel for adding things and a bar for the time and weather.
 struct SandboxView: View {
     @EnvironmentObject var model: AppModel
@@ -9,7 +14,8 @@ struct SandboxView: View {
     @State private var sure = false
     @State private var map = false
     @AppStorage("sandboxMap") private var small = true
-    var body: some View {
+    var body: some View { SandboxShell(photo: stage.photo, stage: stage) { full } }
+    private var full: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ZStack {
@@ -20,7 +26,7 @@ struct SandboxView: View {
                     HStack(alignment: .top, spacing: 14) {
                         Round(icon: "arrow.left", help: "back") { model.leaveSandbox() }
                         VStack(alignment: .leading, spacing: 2) { Text(stage.place.lowercased()).font(.light(26)); if !stage.note.isEmpty { Text(stage.note).font(.plain(12)) } }.shadow(color: .black, radius: 3).allowsHitTesting(false)
-                        Spacer(); if stage.film == nil, stage.quest == nil, stage.status == nil, Play.app != nil { Round(icon: "gamecontroller", help: "play here in the game, with all weapons and cheats") { if let q = stage.roam { model.playInGame(sandbox: q, stage.episode) } else { stage.say("move closer to the ground first") } } }; Round(icon: "map", on: small, help: "small map") { small.toggle() }; Round(icon: "sidebar.right", on: panel, help: "panel") { panel.toggle() }
+                        Spacer(); if stage.film == nil, stage.quest == nil, stage.status == nil, Play.app != nil { Round(icon: "gamecontroller", help: "play here in the game, with all weapons and cheats") { if let q = stage.roam { model.playInGame(sandbox: q, stage.episode) } else { stage.say("move closer to the ground first") } } }; if stage.status == nil, stage.quest == nil { Round(icon: "camera", help: "photo mode (P)") { stage.openPhoto() } }; Round(icon: "map", on: small, help: "small map") { small.toggle() }; Round(icon: "sidebar.right", on: panel, help: "panel") { panel.toggle() }
                     }.padding(.horizontal, 24).padding(.top, 38).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     if small, stage.status == nil { MiniMap(stage: stage, map: stage.radar) { map = true }.padding(.leading, 22).padding(.bottom, 18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
                     VStack(spacing: 10) {

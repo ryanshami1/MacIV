@@ -71,27 +71,73 @@ struct Flow: Layout { var gap: CGFloat = 6
 struct PlayerView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var player: CutscenePlayer
+    var body: some View { PlayerShell(player: player, photo: player.photo) }
+}
+private struct PlayerShell: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var player: CutscenePlayer
+    @ObservedObject var photo: PhotoMode
+    @State private var light = false
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 Color.black
                 if let s = player.status { VStack { if s.hasPrefix("loading") { Loading(text: s) } else { Text(s).font(.light(22)).foregroundStyle(.white).padding(40) } }.frame(maxWidth: .infinity, maxHeight: .infinity) }
                 else { SceneView(source: player, clear: Stage.clear) }
-                if player.showText, !player.line.isEmpty { Text(player.line).font(.system(size: 22, weight: .medium)).multilineTextAlignment(.center).foregroundStyle(.white).shadow(color: .black, radius: 2, x: 1, y: 1).padding(.horizontal, 80).padding(.bottom, 26).allowsHitTesting(false) }
-                if player.free { Text("drag to look   W A S D to move   Q E down and up   shift faster   scroll sets speed").font(.plain(12)).foregroundStyle(.white).padding(8).background(Color.black.opacity(0.65)).frame(maxHeight: .infinity, alignment: .top).padding(.top, 34).allowsHitTesting(false) }
-                HStack(spacing: 14) { Round(icon: "arrow.left", help: "back") { model.stop() }; Text(player.cut.name).font(.light(26)).shadow(color: .black, radius: 3) }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.leading, 24).padding(.top, 38)
+                if photo.on { PhotoBar(photo: photo) } else {
+                    if player.showText, !player.line.isEmpty { Text(player.line).font(.system(size: 22, weight: .medium)).multilineTextAlignment(.center).foregroundStyle(.white).shadow(color: .black, radius: 2, x: 1, y: 1).padding(.horizontal, 80).padding(.bottom, 26).allowsHitTesting(false) }
+                    if player.free { Text("drag to look   W A S D to move   Q E down and up   shift faster   scroll sets speed").font(.plain(12)).foregroundStyle(.white).padding(8).background(Color.black.opacity(0.65)).frame(maxHeight: .infinity, alignment: .top).padding(.top, 34).allowsHitTesting(false) }
+                    HStack(spacing: 14) { Round(icon: "arrow.left", help: "back") { model.stop() }; Text(player.cut.name).font(.light(26)).shadow(color: .black, radius: 3) }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.leading, 24).padding(.top, 38)
+                }
             }.clipped()
-            HStack(spacing: 14) {
-                Round(icon: player.playing ? "pause.fill" : "play.fill", size: 42, help: player.playing ? "pause" : "play") { player.toggle() }
-                Text(player.shown.clock).monospacedDigit().frame(width: 40, alignment: .trailing)
-                Scrub(value: player.shown, total: player.duration) { player.seek($0) }
-                Text(player.duration.clock).monospacedDigit().foregroundStyle(Metro.dim)
-                Pivot(items: [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")], pick: $player.speed)
-                Rectangle().fill(Metro.faint).frame(width: 1, height: 26)
-                Pivot(items: [(false, "scene camera"), (true, "free camera")], pick: $player.free)
-                Round(icon: "captions.bubble", on: player.showText, help: "subtitles") { player.showText.toggle() }
-                Round(icon: player.silent || player.muted ? "speaker.slash" : "speaker.wave.2", on: !player.muted && !player.silent, help: player.silent ? "the game has no sound for this scene" : "sound") { player.muted.toggle() }
-            }.font(.plain(13)).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 66).background(Metro.panel).disabled(player.stage == nil)
+            if !photo.on {
+                if let c = player.clip { ClipBar(player: player, clip: c) }
+                HStack(spacing: 14) {
+                    Round(icon: player.playing ? "pause.fill" : "play.fill", size: 42, help: player.playing ? "pause" : "play") { player.toggle() }
+                    Text(player.shown.clock).monospacedDigit().frame(width: 40, alignment: .trailing)
+                    Scrub(value: player.shown, total: player.duration, marked: player.clip.map { ($0.start, $0.end) }) { player.seek($0) }
+                    Text(player.duration.clock).monospacedDigit().foregroundStyle(Metro.dim)
+                    Pivot(items: [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")], pick: $player.speed)
+                    Rectangle().fill(Metro.faint).frame(width: 1, height: 26)
+                    Pivot(items: [(false, "scene camera"), (true, "free camera")], pick: $player.free)
+                    Round(icon: "scissors", on: player.clip != nil, help: "save a clip as a video") { if player.clip == nil { player.openClip() } else { player.clip = nil } }
+                    Round(icon: "camera", help: "photo mode (P)") { player.openPhoto() }
+                    Round(icon: "sun.max", on: player.effects, help: "light and weather") { light.toggle() }.popover(isPresented: $light, arrowEdge: .top) { LightPanel(player: player) }
+                    Round(icon: "captions.bubble", on: player.showText, help: "subtitles") { player.showText.toggle() }
+                    Round(icon: player.silent || player.muted ? "speaker.slash" : "speaker.wave.2", on: !player.muted && !player.silent, help: player.silent ? "the game has no sound for this scene" : "sound") { player.muted.toggle() }
+                }.font(.plain(13)).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 66).background(Metro.panel).disabled(player.stage == nil || player.saving != nil || player.clip?.recording == true)
+            }
         }
+    }
+}
+private struct LightPanel: View {
+    @ObservedObject var player: CutscenePlayer
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Pivot(items: [(true, "city light"), (false, "plain light")], pick: $player.effects)
+            if player.effects {
+                HStack(spacing: 10) { Text(String(format: "%02d:%02d", Int(player.hour) % 24, Int(player.hour * 60) % 60)).monospacedDigit().frame(width: 42); Scrub(value: Double(player.hour), total: 23.99) { player.hour = Float($0) }.accessibilityLabel("time of day").frame(width: 300) }
+                Pivot(items: Weather.allCases.map { ($0, $0.title) }, pick: $player.weather, size: 13)
+                Text("With shadows, sky and sea. The game's files don't say when a scene plays, so pick a time you like.").font(.plain(11)).foregroundStyle(Metro.dim)
+            } else { Text("The same even light everywhere, without shadows, sky or sea.").font(.plain(11)).foregroundStyle(Metro.dim) }
+        }.font(.plain(13)).foregroundStyle(.white).padding(18).frame(width: 430, alignment: .leading).background(Metro.panel)
+    }
+}
+/// Start, end and camera of the piece to save.
+private struct ClipBar: View {
+    @ObservedObject var player: CutscenePlayer; let clip: Clip
+    private func at(_ t: Double) -> String { t.clock + String(format: ".%d", Int(t * 10) % 10) }
+    var body: some View {
+        HStack(spacing: 10) {
+            if let s = player.saving {
+                Text("saving the video").frame(width: 120, alignment: .leading); GeometryReader { g in ZStack(alignment: .leading) { Rectangle().fill(Metro.faint); Rectangle().fill(Metro.accent).frame(width: g.size.width * s) } }.frame(height: 6); Text("\(Int(s * 100))%").monospacedDigit().frame(width: 40); Flat(title: "stop", color: Metro.faint) { player.stopSaving = true }
+            } else {
+                Flat(title: "start here  \(at(clip.start))", icon: "arrow.right.to.line", color: Metro.faint) { player.markStart() }.disabled(clip.recording); Flat(title: "end here  \(at(clip.end))", icon: "arrow.left.to.line", color: Metro.faint) { player.markEnd() }.disabled(clip.recording)
+                Flat(title: clip.recording ? "stop recording" : clip.flight.isEmpty ? "fly the camera" : "fly again", icon: clip.recording ? "stop.fill" : "record.circle", color: clip.recording ? .red : Metro.faint) { player.fly() }
+                Text(player.note.isEmpty ? clip.recording ? "fly now, it stops by itself" : !clip.flight.isEmpty ? "your own camera" : player.free ? "the free camera, standing still" : "the scene's camera" : player.note).foregroundStyle(Metro.dim).lineLimit(1)
+                Spacer(minLength: 0); Pivot(items: [(720, "720p"), (1080, "1080p"), (2160, "4K")], pick: Binding { clip.height } set: { player.clip?.height = $0 }, size: 13)
+                Flat(title: "save video", icon: "square.and.arrow.down") { player.saveClip() }.disabled(clip.recording); Round(icon: "xmark", size: 28, help: "close") { player.clip = nil }.disabled(clip.recording)
+            }
+        }.font(.plain(13)).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 50).background(Color(red: 0.09, green: 0.09, blue: 0.1))
     }
 }

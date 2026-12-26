@@ -43,6 +43,8 @@ if args.count > 2, args[1] == "--names", let root = GameLibrary.guesses().compac
 if args.count > 2, args[1] == "--props" { Audit.props(args[2]) }
 if args.count > 1, args[1] == "--cast" { Audit.cast() }
 if args.count > 3, args[1] == "--mods" { ModCheck.run(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])) }
+if args.count > 1, args[1] == "--updates" { Task { await Updates.check(); exit(0) }; RunLoop.main.run() }
+if args.count > 2, args[1] == "--pink" { ModCheck.pink(URL(fileURLWithPath: args[2])) }
 if args.count > 1, args[1] == "--city" { CityCheck.run(args.dropFirst(2).map { $0 }) }
 if args.count > 1, args[1] == "--lamps" { CityCheck.lamps(args.dropFirst(2).map { $0 }) }
 if args.count > 1, args[1] == "--part" { CityCheck.part(args.dropFirst(2).map { $0 }) }
@@ -55,6 +57,7 @@ if args.count > 2, args[1] == "--sandbox" { let o = args[2]; Task { @MainActor i
 if args.count > 2, args[1] == "--sound" { let o = args[2], h = args.count > 3 ? args[3] : ""; Task { @MainActor in await CityCheck.sound(o, h); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--play" { CityCheck.play(URL(fileURLWithPath: args[2])) }
 if args.count > 3, args[1] == "--faces" { let l = Array(args.dropFirst(2)); Task { @MainActor in await CityCheck.faces(l); exit(0) }; RunLoop.main.run() }
+if args.count > 2, args[1] == "--clip" { let o = args[2]; Task { @MainActor in await CityCheck.clip(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--film" { let o = args[2]; Task { @MainActor in await CityCheck.film(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--crowd" { let o = args[2]; Task { @MainActor in await CityCheck.crowd(o); exit(0) }; RunLoop.main.run() }
 // Only the real app opens a window; the bare command never does, whatever it is asked.

@@ -9,6 +9,8 @@
 A native macOS cutscene player, file browser and mod installer for Grand Theft Auto IV and its two episodes. It opens your own install and lets you
 
 - **play all the cutscenes in 3D**, with the original camera, characters, facial animation, lights, sound and subtitles, or fly around with a free camera
+- **see cutscenes in the city's light**, with shadows, sky and sea, at the time and in the weather you choose
+- **save clips and photos**: a piece of a cutscene as a video, or a 4K or 8K picture with zoom and blur
 - **walk and fly around Liberty City** with traffic, people, weather and time of day, and put in cars, people and objects (see [Sandbox](#sandbox))
 - **make your own cutscenes** and save them as video
 - **look through the missions** of all three stories, watch their cutscenes and visit where they happen
@@ -34,7 +36,7 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
 
 MacIV only reads the game until you turn on edit mode.
 
-**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
+**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [Updates](#updates) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
 
 ## Requirements
 
@@ -114,9 +116,16 @@ MacIV finds the game in Steam's folder, CrossOver bottles and Sikarugir wrappers
 | C | switch between the scene camera and the free camera |
 | W A S D, Q E | move the free camera (shift for faster, scroll sets the speed) |
 | drag | look around |
+| P | photo mode |
 | esc | back |
 
 The Controls menu has the same things, plus restart, speed, subtitles, sound and full screen.
+
+**Light and weather:** the sun button switches between *city light* (shadows, sky and sea) and *plain light*, and sets the time and weather. The game's files don't say when a scene plays, so it starts at noon on a clear day.
+
+**Save a clip:** press the scissors and choose *start here* and *end here*. The video uses the scene's camera. To use your own, press *fly the camera*: the piece plays while you fly, and stops by itself. *Save video* makes an `.mp4` in 720p, 1080p or 4K, with the sound and subtitles if they are on.
+
+**Photo mode** (also in the sandbox): everything stands still and the buttons go away. Move the camera, set the zoom and blur, and click something to focus on it. H hides the last bar. *Save picture* makes a PNG in 4K or 8K.
 
 ## Sandbox
 
@@ -152,6 +161,7 @@ MacIV can open Liberty Pro Max right at a mission. It plays full screen, with it
 ![The page of a mission](docs/mission-page.webp)
 
 - **A mission:** click it on the Missions page, then press *play in the game*. You can also watch its cutscenes there, or explore the place where it happens.
+- **The bridges** are open from the start, without the police blocking them.
 - **A cutscene:** the same button is on each cutscene's page.
 - **The two episodes** need a few steps in the game: choose *Episodes from Liberty City*, then the episode, then *Start*. The opening credits come first (return skips them), then your mission.
 - **The sandbox:** the controller button in MacIV's sandbox puts you in the real city at the same spot, time and weather, with the people and cars you placed nearby. There is no story. You have every kind of weapon, ammunition that never runs out, $1,000,000 and all islands open. F4 opens Liberty Pro Max's own menu: spawn cars, god mode, wanted level, teleport, weather and more. K swaps your weapon for the other one of its kind.
@@ -170,7 +180,10 @@ Time, weather, the player's weapon and the reward come along too. Missions save 
 
 ## Mod support
 
-Turn on edit mode on the Mods page (or with ⌘E). It changes the game folder you opened, so quit the game first.
+The Mods page has two places to install to:
+
+- **Liberty Pro Max** puts the mod in Liberty Pro Max's own mods folder. Your game folder isn't touched, and each mod can be taken out again (it goes to the Trash). Turn on *Load mods* in Liberty Pro Max. Mods for the two episodes' archives, a few shader and menu files, and new files inside RPF archives can't go there; MacIV says which.
+- **Game folder** changes the game's own files. Turn on edit mode first (or press ⌘E), and quit the game.
 
 To install a mod, use the button or drop it on the Mods page. MacIV works out where each file goes and shows you the list before it changes anything.
 
@@ -181,20 +194,24 @@ To install a mod, use the button or drop it on the Mods page. MacIV works out wh
 | models, textures, animations and sounds in the game's own format | yes |
 | files inside IMG archives | replace, add and remove |
 | files inside RPF archives | replace only |
-| plugins (`.asi`) | yes, copied in next to `GTAIV.exe` |
+| plugins (`.asi`, `.dll`) | only into the game folder, for Windows. **They don't run in Liberty Pro Max.** |
 | mods for the Xbox 360 or PlayStation 3 version | no |
 
-Installing and undoing are tested on a copy of the game. Playing the game with a mod installed hasn't been tested yet.
+Installing and undoing are tested on a copy of the game. A test mod that repaints the player's jacket, a car and the loading screen, installed for Liberty Pro Max, has been tried in the real game and works. Large mods from the internet haven't been tried.
 
-You can also edit by hand:
+In the game folder you can also edit by hand:
 
 - **Replace** any file, and **add** or **remove** files in IMG archives, on the Files page.
 - **Change textures** by picking a picture. It is resized and packed in the texture's own format.
 - **Edit data files** such as `handling.dat` as text.
 
-Every change is listed on the Mods page and can be undone. **Restore everything** puts the original files back. MacIV changes a copy of an archive, checks it, and only then swaps it in, so a failed change leaves the game as it was. The originals are kept in `~/Library/Application Support/MacIV/Backups`; don't delete that folder while mods are installed. On an APFS disk they take little extra space.
+Every change to the game folder is listed on the Mods page and can be undone. **Restore everything** puts the original files back. MacIV changes a copy of an archive, checks it, and only then swaps it in, so a failed change leaves the game as it was. The originals are kept in `~/Library/Application Support/MacIV/Backups`; don't delete that folder while mods are installed. On an APFS disk they take little extra space.
 
 Some mods include plugins (`.asi`), which are Windows programs that run with the game. MacIV points them out. Only install the ones you trust.
+
+## Updates
+
+Once a day MacIV asks GitHub for the number of the newest version and shows a note on the start page if there is one. It downloads nothing and sends nothing about you or your game, but like any website GitHub sees your internet address. Turn it off in the Start menu with *Look for Updates Every Day*.
 
 ## What doesn't work
 
@@ -217,11 +234,13 @@ Run these as `.build/release/MacIV <check>`. Folders must already exist.
 | `--survey` | reads the data of every cutscene and reports anything missing |
 | `--index` | reads every archive and test-decodes a sample of the sounds |
 | `--snapshot <cutscene> <folder> <seconds>...` | draws moments of a cutscene to PNG files |
-| `--audit <folder> 0 1` | draws six frames of every cutscene and reports blank ones or missing models |
+| `--audit <folder> 0 1` | draws six frames of every cutscene, in plain and in city light, and reports blank ones or missing models |
 | `--cast` | lists characters and props with a texture missing |
 | `--exports <folder>` | exports a spread of files and checks that the game folder is refused |
 | `--mods <copy of the game> <folder>` | tries every kind of change on a copy, compares the results byte by byte, and refuses to touch the real install |
-| `--sandbox <folder>` | places, moves and undoes things as the page does |
+| `--updates` | compares version numbers and asks GitHub once |
+| `--clip <folder>` | saves clips and photos, then opens the files to see what is in them |
+| `--sandbox <folder>` | places, moves and undoes things as the page does, and takes a photo |
 | `--crowd <folder>` | watches traffic and people in four neighbourhoods |
 | `--film <folder>` | makes, plays, saves and exports a small scene, and checks car paths and posing |
 | `--sound <folder>` | reads every sound name, listens to the city, and checks the sound of a saved video |

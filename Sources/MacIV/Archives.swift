@@ -105,7 +105,7 @@ enum Archives {
             let a = t.int(i * 16), size = t.int(i * 16 + 4), off = t.u32(i * 16 + 8), flags = t.u32(i * 16 + 12)
             if off & 0x80000000 != 0 { continue }                       // folder
             let isRes = named && flags & 0xC0000000 != 0                // resources keep their type in the low byte
-            out[named ? t.cstr(n * 16 + a).lowercased() : "#\(a)"] = FileEntry(archive: f, offset: isRes ? Int(off & 0x7FFFFF00) : Int(off), size: size + (isRes ? 12 : 0))
+            out[named ? t.cstr(n * 16 + a).lowercased() : "#\(a)"] = FileEntry(archive: f, offset: isRes ? Int(off & 0x7FFFFF00) : Int(off), size: size)
         }
         return out
     }

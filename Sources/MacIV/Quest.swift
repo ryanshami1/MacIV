@@ -43,7 +43,6 @@ struct Quest: Codable, Equatable, Identifiable {
         c.enter(); for v in [lost] + awake.values.sorted() { c.int(0); c.set(v) }; wait(); c.call(0x62E319C6, 0, 1); c.call(0x5996315E, 1, 1); c.set(index); c.get(index); c.address(me); c.call(0x511454A9, 2, 0)
         c.get(index); c.int(0); c.call(0x1A6203EA, 2, 0); c.int(Int32(max(0, min(23, Int(hour))))); c.int(Int32(max(0, min(59, Int(hour * 60) % 60)))); c.call(0x52100540, 2, 0); c.int(Int32(weather.rawValue)); c.call(0x63737D31, 1, 0)
         place(start); c.call(0x12ED0BC9, 3, 0); c.get(me); place(start); c.call(0x689D0F5F, 4, 0); c.get(me); c.float(turn * 180 / .pi); c.call(0x46B5523B, 2, 0); place(start); c.call(0x39F62BFB, 3, 0)
-        if free { c.int(363); c.int(2); c.call(0x1B64665B, 2, 0) } // the number of islands that have been opened
         if weapon > 0, !free { c.get(me); c.int(Int32(weapon)); c.int(weapon > 3 ? 500 : 1); c.int(0); c.call(0x03E90416, 4, 0) }
         let models = Set(cast.map { $0.model.lowercased() }).sorted(); for m in models { name(m); c.call(0x502B5185, 1, 0) }
         for m in models { let again = c.label(), have = c.label(); c.mark(again); name(m); c.call(0x4E61480A, 1, 1); c.not(); c.unless(have); wait(); c.jump(again); c.mark(have) }

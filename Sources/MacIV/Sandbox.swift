@@ -212,11 +212,12 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         return best?.1
     }
     func click(_ x: Float, _ y: Float) {
+        if photo.on { photo.look(x, y); return }
         if placing != nil { if let p = surface(x, y) { placed(p) } else { note = "point at the ground" }; return }
         if drawing, chosen != nil { if let p = surface(x, y) { let at = things.first { $0.id == chosen }?.at ?? .zero; push(); crowd.recall(chosen!); if let i = things.firstIndex(where: { $0.id == chosen }) { things[i].at = at; things[i].route = (things[i].route ?? []) + [[p.x, p.y, p.z]]; keep() } } else { note = "point at the ground" }; return }
         if posing { joint = dot(x, y) ?? joint; return }; if let b = brush { if let p = surface(x, y) { add(b, at: p) } else { note = "point at the ground, a roof or the water" } } else { chosen = thing(x, y) }
     }
-    func grab(_ x: Float, _ y: Float) -> Bool { if reel.playing { play() }; if posing { guard let j = dot(x, y) else { return false }; joint = j; push(); pulling = true; return true }; guard brush == nil, !drawing, let t = thing(x, y) else { return false }; if t != chosen { chosen = t }; grabbed = t; moved = false; return true }
+    func grab(_ x: Float, _ y: Float) -> Bool { if photo.on { return false }; if reel.playing { play() }; if posing { guard let j = dot(x, y) else { return false }; joint = j; push(); pulling = true; return true }; guard brush == nil, !drawing, let t = thing(x, y) else { return false }; if t != chosen { chosen = t }; grabbed = t; moved = false; return true }
     func carry(_ x: Float, _ y: Float) {
         if pulling, let j = joint { pull(j, x, y); return }
         guard let g = grabbed, let i = things.firstIndex(where: { $0.id == g }), let p = surface(x, y) else { return }
@@ -231,6 +232,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     func key(_ k: UInt16, down: Bool, shift: Bool) -> Bool {
         camera.fast = shift
         if FreeCamera.codes.contains(k) { if down { if reel.playing { play() }; through = false; camera.keys.insert(k) } else { camera.keys.remove(k) }; return true }
+        if photo.on || k == 35 && film == nil && quest == nil { if down { if !photo.on { openPhoto() } else if k == 53 || k == 35 { photo.on = false } else if k == 4 { photo.bare.toggle() } }; return true }
         let known: Set<UInt16> = [49, 123, 124, 125, 126, 51, 117, 53, 5, 15]; guard known.contains(k) else { return false }; guard down else { return true }; if k == 49, film != nil { play(); return true }; if k == 51 || k == 117, mark != nil { removeMark(); return true }; if k == 5, film != nil { return true }
         let f = SIMD3<Float>(-sin(camera.yaw), cos(camera.yaw), 0), r = SIMD3<Float>(cos(camera.yaw), sin(camera.yaw), 0), s: Float = shift ? 1 : 0.1
         switch k {
@@ -266,7 +268,13 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         walkers[t.id] = w; return w
     }
 
-    func render(aspect: Float, dt: Double) -> SceneFrame? { if reel.exporting != nil { return nil }; let f = compose(aspect: aspect, dt: dt); ears.hear(dt); return f }
+    let photo = PhotoMode()
+    func openPhoto() {
+        if reel.playing { play() }; brush = nil; posing = false; if drawing { finishPath() }; chosen = nil; walking = false; through = false; let l = assets.lib
+        photo.name = { [weak self] in (self?.place ?? "liberty city") + " photo" }; photo.guardFolder = { try Exporter.check($0, l) }
+        photo.take = { [weak self] w in guard let self else { return nil }; let old = self.aspect, h = Int((Float(w) / old).rounded()) & ~1; defer { self.aspect = old }; guard var f = self.compose(aspect: Float(w) / Float(h), dt: 0) else { return nil }; f.focus = self.photo.focus; return f.picture(w, h) }; photo.left = { [weak self] in self?.camera.fov = $0 }; photo.open(camera.fov)
+    }
+    func render(aspect: Float, dt: Double) -> SceneFrame? { if reel.exporting != nil { return nil }; if photo.on { camera.fov = photo.fov; camera.move(Float(dt)); var f = compose(aspect: aspect, dt: 0); f?.focus = photo.focus; return f }; let f = compose(aspect: aspect, dt: dt); ears.hear(dt); return f }
     /// The game's own list of lights along far streets.
     private(set) lazy var distant: DistantLights? = DistantLights(assets.lib.root.appendingPathComponent("pc/data/paths/distantlights.dat"))
     func compose(aspect: Float, dt: Double) -> SceneFrame? {
@@ -280,7 +288,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
             var wetNear = false, sea: Float?; for i in stride(from: 0, to: wet.count - 5, by: 6) where abs(wet[i].z) < 1 { let a = wet[i], b = wet[i + 5]; let dx = max(0, min(a.x, b.x) - e.x, e.x - max(a.x, b.x)), dy = max(0, min(a.y, b.y) - e.y, e.y - max(a.y, b.y)); if max(dx, dy) < 450 { wetNear = true; sea = min(sea ?? 1e9, simd_length(SIMD2(dx, dy))) } }; nearWater = wetNear; toSea = sea }
         guard let table = cycles[episode] ?? cycles[.iv], status == nil || !batches.isEmpty else { return nil }
         let h = Float(now), look = CityLook(light: table.at(h, weather), sun: TimeCycle.sun(h), night: TimeCycle.night(h), time: h * 60, weather: weather, camera: camera.view, lamps: lamps, water: water, shadows: effects, reflections: effects, nearWater: nearWater, drift: Float(clock), beams: TimeCycle.night(h) > 0.02 ? crowd.beams() : [], distant: distant, traffic: crowd.alive)
-        if !started, crowd.ready { started = true; recall() }; if status == nil { crowd.step(Float(min(dt, 0.05)), clock) }
+        if !started, crowd.ready { started = true; recall() }; if status == nil, !photo.on { crowd.step(Float(min(dt, 0.05)), clock) }
         var items = things.compactMap { t -> SceneItem? in
             guard let (g, foot) = model(t), !g.meshes.isEmpty else { return nil }; if let c = crowd.sent[t.id] { return SceneItem(model: g, world: Crowd.place(c, foot), pose: Crowd.wheels(g, spin: c.spin, steer: c.steer), chosen: t.id == chosen) }; if film != nil { let item = acting(t, g, foot); if posing, t.id == chosen, let s = g.skeleton { s.keepsDriven = true; remember(s, item) }; return item }; var at = t.at, turn = t.turn, pose: [simd_float4x4]?, body = matrix_identity_float4x4
             if t.kind == .person, let c = clip(t), let s = g.skeleton { if (t.act == "walk" || t.act == "run") { let w = stroll(t, c, Float(dt), s.borrowed?.scale ?? 1); at = w.at; turn = w.turn }; let f = Float((clock * 30 + Double(t.look % 60)).truncatingRemainder(dividingBy: Double(max(1, c.frames - 1)))); if posing, t.id == chosen { s.keepsDriven = true }; pose = s.pose([c], f, limbs: t.hand, face: simd_distance(at, camera.eye) < 30 ? face(t, g, t.id, clock) : [])

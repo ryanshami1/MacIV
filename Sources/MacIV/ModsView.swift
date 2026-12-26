@@ -35,14 +35,23 @@ extension AppModel {
     }
     func pickMod() { stop(); page = .mods; let u = pick("Choose a mod: a folder, a zip or oiv package, or the files themselves", many: true, folders: true); if !u.isEmpty { readMod(u) } }
     func readMod(_ u: [URL]) {
-        guard editing || { setEditing(true); return editing }(), !busy, let l = lib else { return }
+        guard toPort || editing || { setEditing(true); return editing }(), !busy, let l = lib else { return }
         plan?.discard(); plan = nil; busy = true; notice = "reading the mod"; stop(); page = .mods; let x = index
         Task {
             let r = await Task.detached { Result { try ModPlan.read(u, l, x) } }.value; busy = false; notice = nil
             switch r { case .success(let p): if p.items.isEmpty { p.discard(); say("MacIV found nothing in there that belongs in GTA IV.") } else { plan = p }; case .failure(let e): say(e.localizedDescription) }
         }
     }
-    func install(_ p: ModPlan) { plan = nil; change("installing \(p.title)") { defer { p.discard() }; try $0.apply(p.title, p.writes()); return "installed \(p.title)" } }
+    func install(_ p: ModPlan) {
+        if toPort { plan = nil; port("installing \(p.title)") { m, l in defer { p.discard() }; try m.install(p.title, p.writes(port: true), l); return "installed \(p.title) for Liberty Pro Max" }; return }
+        guard editing || { setEditing(true); return editing }() else { return }; plan = nil; change("installing \(p.title)") { defer { p.discard() }; try $0.apply(p.title, p.writes()); return "installed \(p.title)" }
+    }
+    /// The same as `change`, for Liberty Pro Max's mods folder. The game's own files don't change, so nothing has to be read again.
+    func port(_ doing: String, _ work: @escaping @Sendable (PortMods, GameLibrary) throws -> String) {
+        guard !busy, let l = lib else { return }; busy = true; notice = doing
+        Task { let r = await Task.detached(priority: .userInitiated) { do { return try work(PortMods(), l) } catch { return error.localizedDescription } }.value; busy = false; version += 1; say(r) }
+    }
+    func takeOut(_ m: PortMods.Mod) { if Self.ask("Take out “\(m.name)”?", "Its folder goes to the Trash. Your game isn't changed.", "Take Out") { port("taking out \(m.name)") { p, _ in try p.remove(m); return "\(m.name) is in the Trash" } } }
     func restoreAll() {
         guard Self.ask("Restore everything?", "This takes out every mod and change made with MacIV and puts the original files back.", "Restore") else { return }
         change("restoring the originals") { try $0.restoreAll(); return "the original files are back" }
@@ -80,15 +89,30 @@ struct ModsView: View {
             .dropDestination(for: URL.self) { u, _ in model.readMod(u); return true } isTargeted: { over = $0 }
     }
     private var list: some View {
-        let e = model.shop?.edits ?? []
+        let e = model.shop?.edits ?? [], mods = model.toPort ? PortMods().list() : []
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) { Flat(title: "install a mod", icon: "plus") { model.pickMod() }
-                Flat(title: model.editing ? "edit mode is on" : "edit mode is off", icon: model.editing ? "lock.open" : "lock", color: model.editing ? Metro.orange : Metro.faint) { model.setEditing(!model.editing) }
-                Spacer(); if !e.isEmpty { Flat(title: "restore everything", icon: "arrow.uturn.backward", color: Metro.faint) { model.restoreAll() } } }
-            Text(model.editing ? "Drop a mod here, or open a file on the files page to replace or remove it." : "Turn on edit mode to change files. Dropping a mod here turns it on too.").font(.plain(12)).foregroundStyle(Metro.dim)
-            if e.isEmpty { Text("nothing changed yet").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
-            else { ScrollView { LazyVStack(alignment: .leading, spacing: 2) { ForEach(e) { EditRow(edit: $0) } } } }
+                Pivot(items: [(true, "liberty pro max"), (false, "game folder")], pick: $model.toPort).padding(.horizontal, 10); Spacer()
+                if model.toPort { Flat(title: "show folder", icon: "folder", color: Metro.faint) { let u = PortMods.usual; try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); NSWorkspace.shared.open(u) } }
+                else { Flat(title: model.editing ? "edit mode is on" : "edit mode is off", icon: model.editing ? "lock.open" : "lock", color: model.editing ? Metro.orange : Metro.faint) { model.setEditing(!model.editing) }
+                    if !e.isEmpty { Flat(title: "restore everything", icon: "arrow.uturn.backward", color: Metro.faint) { model.restoreAll() } } } }
+            Text(model.toPort ? "Drop a mod here to use it in Liberty Pro Max, also in missions opened from MacIV. Your game's files stay as they are. Program mods (.asi, .dll) don't run there."
+                 : model.editing ? "Drop a mod here, or open a file on the files page to replace or remove it." : "Mods here change the game's own files. Turn on edit mode first, or drop a mod here to turn it on.").font(.plain(12)).foregroundStyle(Metro.dim)
+            if model.toPort ? mods.isEmpty : e.isEmpty { Text(model.toPort ? "no mods yet" : "nothing changed yet").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else { ScrollView { LazyVStack(alignment: .leading, spacing: 2) { if model.toPort { ForEach(mods) { ModRow(mod: $0) } } else { ForEach(e) { EditRow(edit: $0) } } } } }
         }.disabled(model.busy)
+    }
+}
+private struct ModRow: View {
+    @EnvironmentObject var model: AppModel
+    let mod: PortMods.Mod; @State private var open = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack { Button { open.toggle() } label: { HStack(spacing: 10) { Image(systemName: open ? "chevron.down" : "chevron.right").frame(width: 14)
+                VStack(alignment: .leading, spacing: 1) { Text(mod.name).font(.plain(15)).lineLimit(1); Text("\(mod.files.count) file\(mod.files.count == 1 ? "" : "s")   " + mod.date.formatted(date: .abbreviated, time: .shortened)).font(.plain(11)).foregroundStyle(Metro.dim) }; Spacer() } }.buttonStyle(Press())
+                Flat(title: "take out", icon: "trash", color: Metro.faint) { model.takeOut(mod) } }
+            if open { ForEach(mod.files.prefix(200), id: \.self) { Text($0).font(.plain(11)).foregroundStyle(Metro.dim).lineLimit(1).truncationMode(.middle).padding(.leading, 24) } }
+        }.padding(10).background(Metro.panel)
     }
 }
 private struct EditRow: View {
@@ -107,20 +131,22 @@ private struct EditRow: View {
 private struct PlanView: View {
     @EnvironmentObject var model: AppModel
     @State var plan: ModPlan                  // its own copy, so it stays valid while the page closes
+    private var port: Bool { model.toPort }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(plan.title).font(.light(28)).lineLimit(1)
-            if !plan.plugins.isEmpty { Text("This mod includes program code (\(plan.plugins.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))) that runs with the game. Only install it if you trust where it came from.").font(.plain(13)).padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Metro.orange) }
+            HStack(alignment: .firstTextBaseline) { Text(plan.title).font(.light(28)).lineLimit(1); Spacer(); Text("install for").font(.plain(13)).foregroundStyle(Metro.dim); Pivot(items: [(true, "liberty pro max"), (false, "game folder")], pick: $model.toPort) }
+            if !plan.plugins.isEmpty { Text(port ? "This mod includes program code (\(plan.plugins.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))), which Liberty Pro Max can't run, so that is left out. If the mod depends on it, it won't work there." : "This mod includes program code (\(plan.plugins.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))) that runs with the game. Only install it if you trust where it came from.").font(.plain(13)).padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Metro.orange) }
             ScrollView { LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach($plan.items) { $i in HStack(alignment: .top, spacing: 10) {
                     Text((i.file as NSString).lastPathComponent).font(.plain(14)).lineLimit(1).truncationMode(.middle).frame(width: 240, alignment: .leading).help(i.file)
                     VStack(alignment: .leading, spacing: 3) {
                         if let n = i.note { Text(n).font(.plain(12)).foregroundStyle(Metro.dim) }
-                        ForEach(i.spots.indices, id: \.self) { k in Toggle(isOn: Binding { i.pick.contains(k) } set: { if $0 { i.pick.insert(k) } else { i.pick.remove(k) } }) { Text(i.spots[k].text + (i.spots[k].exists ? "" : "   new")).font(.plain(12)).lineLimit(1).truncationMode(.middle) }.toggleStyle(.checkbox).disabled(i.blocked) }
+                        ForEach(i.spots.indices, id: \.self) { k in Toggle(isOn: Binding { i.pick.contains(k) } set: { if $0 { i.pick.insert(k) } else { i.pick.remove(k) } }) { Text(i.spots[k].text + (i.spots[k].exists ? "" : "   new")).font(.plain(12)).lineLimit(1).truncationMode(.middle) }.toggleStyle(.checkbox).disabled(i.blocked || ModPlan.refusal(i, k, port: port) != nil).opacity(ModPlan.refusal(i, k, port: port) == nil ? 1 : 0.45); if let r = ModPlan.refusal(i, k, port: port) { Text(r).font(.plain(12)).foregroundStyle(Metro.orange) } }
                     }; Spacer(minLength: 0) }.padding(8).background(Metro.panel) }
                 if !plan.skipped.isEmpty { Heading("left out"); ForEach(plan.skipped.prefix(100), id: \.self) { Text($0).font(.plain(12)).foregroundStyle(Metro.dim).lineLimit(1).truncationMode(.middle) } }
             } }
-            HStack(spacing: 8) { Flat(title: "install \(plan.count) change\(plan.count == 1 ? "" : "s")", icon: "checkmark") { model.install(plan) }.disabled(plan.count == 0).opacity(plan.count == 0 ? 0.4 : 1); Flat(title: "cancel", color: Metro.faint) { plan.discard(); model.plan = nil } }
+            let n = plan.count(port: port)
+            HStack(spacing: 8) { Flat(title: "install \(n) change\(n == 1 ? "" : "s")", icon: "checkmark") { model.install(plan) }.disabled(n == 0).opacity(n == 0 ? 0.4 : 1); Flat(title: "cancel", color: Metro.faint) { plan.discard(); model.plan = nil } }
         }
     }
 }

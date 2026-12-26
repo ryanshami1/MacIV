@@ -35,7 +35,7 @@ final class Workshop: @unchecked Sendable {
         let u = c.reduce(lib.root) { $0.appendingPathComponent($1) }; var p = u; while !fm.fileExists(atPath: p.path) { p.deleteLastPathComponent() }
         guard lib.contains(p) else { throw ViewerError("\(path) leads out of the game folder.") }; return u
     }
-    private static func running() -> Bool {
+    static func running() -> Bool {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep"); p.arguments = ["-if", #"(GTAIV|EFLC|LaunchEFLC)\.exe|Liberty Pro Max\.app/Contents/MacOS"#]; p.standardOutput = FileHandle.nullDevice
         do { try p.run() } catch { return false }; p.waitUntilExit(); return p.terminationStatus == 0
     }

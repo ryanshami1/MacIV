@@ -63,6 +63,8 @@ enum CityCheck {
             let store = URL(fileURLWithPath: out + "/store-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: store) }
             if let p = Gmod.steam.first?.appendingPathComponent("common/GarrysMod/garrysmod/cache/workshop/380745554.gma"), FileManager.default.fileExists(atPath: p.path) { do { print(try Gmod.bring(p, into: store)); check(Gmod(store).entry("models/player/norrland/homer.mdl") != nil, "imported addon is found"); do { _ = try Gmod.bring(p, into: store); check(false, "a second import is refused") } catch { check(true, "a second import is refused: \(error.localizedDescription)") } } catch { check(false, "import: \(error.localizedDescription)") } }
             do { _ = try Gmod.bring(URL(fileURLWithPath: "/usr/share/dict/words"), into: store); check(false, "other files are refused") } catch { check(true, "other files are refused") } }
+        // Photo mode stops the city, takes a large picture and puts the view back.
+        let zoom = s.camera.fov; s.openPhoto(); s.photo.fov = 20; _ = s.render(aspect: 1.6, dt: 0); s.photo.look(0.5, 0.6); _ = s.photo.take?(640); try? await Task.sleep(for: .milliseconds(200)); check(s.photo.focus.blur > 0, "photo: clicking focuses, \(s.photo.focus.at) m"); let big = s.photo.take?(3840); check(big?.width == 3840 && big?.height == 2400, "photo \(big?.width ?? 0) x \(big?.height ?? 0)"); if let big { Snapshot.write(big, URL(fileURLWithPath: out + "/photo.png")) }; s.photo.on = false; check(s.camera.fov == zoom, "photo: the zoom goes back")
         print(fails == 0 ? "all fine" : "\(fails) failed")
     }
     /// `--lamps <x> <y> <z> <radius>`: which models near a place carry lamps, and which look like they should.

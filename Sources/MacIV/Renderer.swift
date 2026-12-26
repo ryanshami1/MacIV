@@ -84,9 +84,23 @@ struct SceneItem { let model: GPUModel; let world: simd_float4x4; let pose: [sim
 struct StaticBatch { let model: GPUModel; let buffer: MTLBuffer; let count: Int
     /// Centre and radius of each copy, to skip what the camera can't see.
     let bounds: [SIMD4<Float>]
+    /// Part of a room.
+    var indoors = false
     init(model: GPUModel, buffer: MTLBuffer, count: Int) {
         self.model = model; self.buffer = buffer; self.count = count; let m = buffer.contents().assumingMemoryBound(to: simd_float4x4.self)
         bounds = (0..<count).map { let p = m[$0] * SIMD4<Float>(model.center, 1); return .init(p.x, p.y, p.z, model.radius) }
+    }
+}
+extension StaticBatch {
+    /// How far above a point something solid of this is, if anything is.
+    func above(_ p: SIMD3<Float>) -> Float? {
+        var best: Float?; let m = buffer.contents().assumingMemoryBound(to: simd_float4x4.self)
+        for (i, b) in bounds.enumerated() where simd_length(SIMD2(b.x - p.x, b.y - p.y)) < b.w && b.z + b.w > p.z {
+            for g in model.meshes where !g.blended && g.u.mode == 0 { let v = g.vb.contents().assumingMemoryBound(to: Vertex.self), x = g.ib.contents().assumingMemoryBound(to: UInt16.self), t = m[i]
+                func at(_ k: Int) -> SIMD3<Float> { let q = v[Int(x[k])], w = t * SIMD4<Float>(q.px, q.py, q.pz, 1); return .init(w.x, w.y, w.z) - p }
+                for k in stride(from: 0, to: g.count - 2, by: 3) { let a = at(k), b = at(k + 1), c = at(k + 2), d = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y); if abs(d) < 1e-7 { continue }
+                    let u = (-a.x * (c.y - a.y) + (c.x - a.x) * a.y) / d, w = (-(b.x - a.x) * a.y + a.x * (b.y - a.y)) / d; guard u >= 0, w >= 0, u + w <= 1 else { continue }; let z = a.z + u * (b.z - a.z) + w * (c.z - a.z); if z > 0.05, z < best ?? .infinity { best = z } } } }
+        return best
     }
 }
 /// The four sides of the camera's view.

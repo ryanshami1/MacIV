@@ -44,7 +44,11 @@ enum Rewriter {
     private struct Rec { var name: Data, w0: UInt32, w1: UInt32, at: Int, blocks: Int, low: UInt16, fresh: Data? = nil
         var key: String { String(decoding: name, as: UTF8.self).lowercased() } }
 
-    private static func img(_ ops: [ArchiveOp], _ u: URL, _ key: GameKey) throws {
+    /// A new archive with nothing but these files, in the form of the one they belong to.
+    static func excerpt(_ ops: [ArchiveOp], of u: URL, to: URL, _ key: GameKey) throws {
+        guard FileManager.default.createFile(atPath: to.path, contents: nil) else { throw ViewerError("Can't write \(to.lastPathComponent).") }; try img(ops, u, key, alone: to)
+    }
+    private static func img(_ ops: [ArchiveOp], _ u: URL, _ key: GameKey, alone: URL? = nil) throws {
         let f = try ReadFile(u); var h = f.read(0, 20); guard h.count == 20 else { throw ViewerError("\(u.lastPathComponent) is empty, so MacIV can't edit it.") }
         let magic = Data([0x52, 0x2A, 0x4E, 0xA9]), enc = h.prefix(4) != magic; if enc { h = key.decrypt(h) }
         guard h.prefix(4) == magic, u32(h, 4) == 3 else { throw ViewerError("\(u.lastPathComponent) isn't an archive MacIV can edit.") }
@@ -66,10 +70,11 @@ enum Rewriter {
             r.low = UInt16(b * block - d.count) | (res ? 0x2000 : 0); r.blocks = b; r.fresh = d
             if let i { recs[i] = r } else { recs.append(r) }
         }
+        if alone != nil { recs.removeAll { $0.fresh == nil } }
         // A longer table can reach into the first files; those move out of the way.
         let names = recs.reduce(0) { $0 + $1.name.count + 1 }, table = recs.count * 16 + names, head = (20 + table + block - 1) / block
         for i in recs.indices where recs[i].fresh == nil && recs[i].blocks > 0 && recs[i].at < head { recs[i].fresh = f.read(recs[i].at * block, recs[i].blocks * block) }
-        var space = Space([(0, head)] + recs.filter { $0.fresh == nil }.map { ($0.at, $0.blocks) }); let out = try Out(u)
+        var space = Space([(0, head)] + recs.filter { $0.fresh == nil }.map { ($0.at, $0.blocks) }); let out = try Out(alone ?? u)
         for i in recs.indices { if let d = recs[i].fresh { recs[i].at = recs[i].blocks == 0 ? head : space.take(recs[i].blocks); if !d.isEmpty { try out.write(padded(d), at: recs[i].at * block) } } }
         var nt = Data(count: recs.count * 16)
         for (i, r) in recs.enumerated() { put(r.w0, &nt, i * 16); put(r.w1, &nt, i * 16 + 4); put(UInt32(r.at), &nt, i * 16 + 8); put(UInt32(r.blocks) | UInt32(r.low) << 16, &nt, i * 16 + 12) }
@@ -88,7 +93,7 @@ enum Rewriter {
         let b = Blob(t); var at: [Int: (Int, Int)] = [:], byName: [String: Int] = [:]
         for i in 0..<n {
             let off = b.u32(i * 16 + 8); if off >> 31 != 0 { continue }
-            let res = named && b.u32(i * 16 + 12) & 0xC0000000 != 0, len = b.int(i * 16 + 4) + (res ? 12 : 0)
+            let res = named && b.u32(i * 16 + 12) & 0xC0000000 != 0, len = b.int(i * 16 + 4)
             at[i] = (Int(res ? off & 0x7FFFFF00 : off) / block, (len + block - 1) / block)
             byName[named ? b.cstr(n * 16 + b.int(i * 16)).lowercased() : "#\(b.u32(i * 16))"] = i
         }
@@ -103,7 +108,7 @@ enum Rewriter {
             let o = space.take((d.count + block - 1) / block) * block, was = named && b.u32(i * 16 + 12) & 0xC0000000 != 0
             guard o + d.count < 0x7FFFFFFF else { throw ViewerError("\(u.lastPathComponent) would get too big.") }
             guard was == (named && isResource(d)) else { throw ViewerError("That file isn't the same type as the one it replaces.") }
-            put(UInt32(d.count - (was ? 12 : 0)), &t, i * 16 + 4); put(UInt32(o) | (was ? u32(d, 4) & 0xFF : 0), &t, i * 16 + 8); put(was ? u32(d, 8) : UInt32(d.count), &t, i * 16 + 12)
+            put(UInt32(d.count), &t, i * 16 + 4); put(UInt32(o) | (was ? u32(d, 4) & 0xFF : 0), &t, i * 16 + 8); put(was ? u32(d, 8) : UInt32(d.count), &t, i * 16 + 12)
             if !d.isEmpty { try out.write(padded(d), at: o) }
         }
         try out.write(enc ? key.encrypt(t) : t, at: 0x800); try out.finish(space.end * block)

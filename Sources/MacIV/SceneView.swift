@@ -2,7 +2,7 @@ import SwiftUI
 import MetalKit
 import simd
 
-struct SceneFrame { var frame: FrameU, lights: [LightU] = [], items: [SceneItem] = [], batches: [StaticBatch] = [], city: CityLook? = nil }
+struct SceneFrame { var frame: FrameU, lights: [LightU] = [], items: [SceneItem] = [], batches: [StaticBatch] = [], city: CityLook? = nil, focus: Focus? = nil }
 
 /// What a 3D view shows. `render` is called once per displayed frame.
 @MainActor protocol SceneSource: AnyObject {
@@ -39,6 +39,7 @@ final class SceneMTKView: MTKView, MTKViewDelegate {
         let now = CACurrentMediaTime(), dt = min(0.25, now - last); last = now
         let s = drawableSize; guard s.width > 1, s.height > 1, let f = source?.render(aspect: Float(s.width / s.height), dt: dt) else { return }
         if f.city != nil { if let d = currentDrawable, let cb = Renderer.shared.queue.makeCommandBuffer() { CityRenderer.shared.draw(cb, f, to: d.texture, dt: Float(dt)); cb.present(d); cb.commit() }; return }
+        if f.focus != nil { if let d = currentDrawable, let cb = Renderer.shared.queue.makeCommandBuffer() { f.draw(cb, to: d.texture, dt: Float(dt), clear: (clearColor.red, clearColor.green, clearColor.blue)); cb.present(d); cb.commit() }; return }
         guard              let p = currentRenderPassDescriptor, let d = currentDrawable, let cb = Renderer.shared.queue.makeCommandBuffer(), let e = cb.makeRenderCommandEncoder(descriptor: p) else { return }
         Renderer.shared.draw(e, frame: f.frame, lights: f.lights, items: f.items, batches: f.batches); e.endEncoding(); cb.present(d); cb.commit()
     }

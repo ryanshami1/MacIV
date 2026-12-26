@@ -1,11 +1,13 @@
 import Foundation
+import Metal
 import simd
 
 /// One loaded cutscene: gives the full scene for any moment in time.
 final class Stage: @unchecked Sendable {
     let cut: Cutscene, assets: Assets
     private var clips: [[String: AnimClip]] = []
-    private var places: [[StaticBatch]] = [], placeOf: [Int] = []
+    private var places: [(batches: [StaticBatch], lamps: LampGrid)] = [], placeOf: [Int] = []
+    private var cycle: TimeCycle?, sea: MTLBuffer?
     private(set) var missing: [String] = []
     var duration: Double { cut.file.duration }
 
@@ -22,6 +24,8 @@ final class Stage: @unchecked Sendable {
             if g.meshes.isEmpty { l.lock(); missing.append(list[i].0.model); l.unlock() }
         } }
         guard surroundings else { return }
+        let root = a.lib.root; cycle = TimeCycle(root.appendingPathComponent(c.episode.rawValue + "pc/data/timecyc.dat")) ?? TimeCycle(root.appendingPathComponent("pc/data/timecyc.dat"))
+        let wet = Water.read(root.appendingPathComponent("common/data/water.dat")); if !wet.isEmpty { sea = Renderer.shared.device.makeBuffer(bytes: wet, length: wet.count * 16) }
         progress?("surroundings")
         // Sections that share a place share its map. What to load follows the camera, which can travel a long way.
         var spots: [(offset: SIMD3<Float>, gone: [String], section: CutSection, eyes: [SIMD3<Float>])] = []
@@ -34,7 +38,7 @@ final class Stage: @unchecked Sendable {
         }
         for s in spots { places.append(a.surroundings(s.eyes.isEmpty ? [s.offset] : s.eyes, c.episode, removing: s.section.removed)) }
     }
-    func batches(_ t: Double) -> [StaticBatch] { let i = section(t).0; return placeOf.indices.contains(i) ? places[placeOf[i]] : [] }
+    func batches(_ t: Double) -> [StaticBatch] { let i = section(t).0; return placeOf.indices.contains(i) ? places[placeOf[i]].batches : [] }
     var placeCount: Int { places.count }
 
     private func section(_ t: Double) -> (Int, Float) {
@@ -88,6 +92,21 @@ final class Stage: @unchecked Sendable {
             return LightU(posRange: .init(w.x, w.y, w.z, r), color: .init(col * min(pow, 30) * 0.12, 1), dirCos: .init(q.x, q.y, q.z, cos(min(cone, 89) * .pi / 180)))
         }
     }
+
+    /// The same moment lit the way the game lights its city, with sun shadows, sky and sea. Nil when the game's table of light can't be read.
+    func city(_ t: Double, _ cam: ViewCamera, hour: Float, weather: Weather) -> CityLook? {
+        guard let cycle else { return nil }; let i = section(t).0, night = TimeCycle.night(hour); var light = cycle.at(hour, weather)
+        // A cut to another shot changes the light at once; walking through a door does it over a moment.
+        let old = last, turn = old.map { abs(simd_dot($0.cam.rotation.vector, cam.rotation.vector)) } ?? 0, jumped = old == nil || simd_distance(old!.cam.eye, cam.eye) > 1.5 || turn < 0.985
+        if old == nil || simd_distance(roofAt, cam.eye) > 0.25 { roofAt = cam.eye; roofed = batches(t).contains { $0.indoors && ($0.above(cam.eye) ?? 99) < 30 } }
+        let want: Float = roofed ? 1 : 0; inside = jumped ? want : inside + max(-0.05, min(0.05, want - inside)); last = (cam, t)
+        let e = Self.E, o = Self.O; light.bloom *= o[0] + (e[0] - o[0]) * inside; light.grey *= o[1] + (e[1] - o[1]) * inside; let k = o[2] + (Self.K - o[2]) * inside
+        let own = lights(t).map { l in var l = l; let c = SIMD3(l.color.x, l.color.y, l.color.z) / 0.12; l.color = .init(c * k, 1); return l }
+        return CityLook(light: light, sun: TimeCycle.sun(hour), night: night, time: hour * 60, weather: weather, camera: cam, lamps: placeOf.indices.contains(i) ? places[placeOf[i]].lamps : nil, water: sea, nearWater: inside < 1, drift: Float(t), spots: own, reach: [6, 45, 340], jumped: jumped, lampPower: 1 - (1 - e[2]) * inside)
+    }
+    private var last: (cam: ViewCamera, t: Double)?, roofAt = SIMD3<Float>(repeating: 1e9), roofed = false, inside: Float = 0
+    /// How strong a scene's own lights are next to the city's, and what a room does to glow, exposure and its lamps, which are tuned for streets. `O` is the same outdoors: glow, exposure and the scene's lights, so faces and sunlit ground don't burn out.
+    private static let K: Float = 0.28, E: [Float] = [0.3, 0.95, 0.5], O: [Float] = [0.5, 0.95, 0.15]
 
     func frameUniforms(_ cam: ViewCamera, aspect: Float) -> FrameU {
         var f = FrameU(); f.viewProj = cam.viewProj(aspect: aspect); f.eye = .init(cam.eye, 1); f.fog = .init(0.42, 0.47, 0.53, 900); return f
