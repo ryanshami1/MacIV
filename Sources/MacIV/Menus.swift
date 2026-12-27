@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The menu bar: one menu per page, plus the player's controls.
 struct Menus: Commands {
-    static let titles = ["Start", "Cutscenes", "Missions", "Sandbox", "Files", "Mods", "Controls"]
+    static let titles = ["Start", "Cutscenes", "Missions", "Sandbox", "Extras", "Files", "Mods", "Controls"]
     @ObservedObject var model: AppModel
     private var ready: Bool { if case .ready = model.phase { return true }; return false }
     private func go(_ p: Page) { model.stop(); model.closeSandbox(); if p == .sandbox { model.enterSandbox() } else { model.page = p } }
@@ -28,6 +28,11 @@ struct Menus: Commands {
         CommandMenu("Sandbox") {
             Button("Open the Sandbox") { if model.sandbox == nil { go(.sandbox) } }.keyboardShortcut("6").disabled(!ready)
             if let s = model.sandbox { Divider(); SandboxMenu(stage: s); Divider(); Button("Leave the Sandbox") { model.leaveSandbox() } }
+        }
+        CommandMenu("Extras") {
+            Button("Cars") { go(.cars) }.keyboardShortcut("7").disabled(!ready); Button("Wardrobe") { go(.wardrobe) }.keyboardShortcut("8").disabled(!ready); Button("Radio") { go(.radio) }.keyboardShortcut("9").disabled(!ready)
+            Divider()
+            Button("Radio Off") { model.radio.stop() }.disabled(!ready)
         }
         CommandMenu("Files") {
             Button("All Files") { model.stop(); model.closeSandbox(); model.browse(nil) }.keyboardShortcut("3").disabled(!ready)

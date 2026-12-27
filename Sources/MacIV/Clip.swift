@@ -1,5 +1,5 @@
 import AVFoundation
-import AppKit
+import SwiftUI
 import CoreMedia
 import Metal
 import simd
@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
         self.width = width; self.height = height; part = u.deletingLastPathComponent().appendingPathComponent(".maciv-" + UUID().uuidString + ".mp4"); voice = part.deletingPathExtension().appendingPathExtension("m4a"); whole = part.deletingPathExtension().appendingPathExtension("both.mp4")
         w = try AVAssetWriter(outputURL: part, fileType: .mp4); i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 16_000_000 * width * height / 2_073_600]])
         i.expectsMediaDataInRealTime = false; a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height])
-        w.add(i); t = CityCheck.target(width, height, shared: true); guard w.startWriting() else { throw w.error ?? CocoaError(.fileWriteUnknown) }; w.startSession(atSourceTime: .zero)
+        w.add(i); t = Renderer.target(width, height, shared: true); guard w.startWriting() else { throw w.error ?? CocoaError(.fileWriteUnknown) }; w.startSession(atSourceTime: .zero)
     }
     /// Adds one picture, with a line of text under it if there is one.
     func add(_ k: Int, _ f: SceneFrame, _ line: String?) async throws {
@@ -41,9 +41,15 @@ import UniformTypeIdentifiers
         guard let e = AVAssetExportSession(asset: all, presetName: AVAssetExportPresetPassthrough) else { throw CocoaError(.fileWriteUnknown) }; e.outputURL = u; e.outputFileType = .mp4; await e.export(); if e.status != .completed { throw e.error ?? CocoaError(.fileWriteUnknown) }
     }
     private static func write(_ s: String, _ c: CGContext, _ w: Int, _ h: Int) {
+        #if os(macOS)
         let g = NSGraphicsContext(cgContext: c, flipped: false), old = NSGraphicsContext.current; NSGraphicsContext.current = g; defer { NSGraphicsContext.current = old }; let p = NSMutableParagraphStyle(); p.alignment = .center; let shade = NSShadow(); shade.shadowColor = .black; shade.shadowBlurRadius = 6
         let t = NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: CGFloat(h) / 27), .foregroundColor: NSColor.white, .paragraphStyle: p, .shadow: shade]), box = t.boundingRect(with: NSSize(width: Double(w) * 0.8, height: Double(h) * 0.4), options: .usesLineFragmentOrigin)
         t.draw(with: NSRect(x: Double(w) * 0.1, y: Double(h) * 0.06, width: Double(w) * 0.8, height: box.height), options: .usesLineFragmentOrigin)
+        #else
+        c.saveGState(); defer { c.restoreGState() }; c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: 1, y: -1); UIGraphicsPushContext(c); defer { UIGraphicsPopContext() }; let p = NSMutableParagraphStyle(); p.alignment = .center; let shade = NSShadow(); shade.shadowColor = UIColor.black; shade.shadowBlurRadius = 6
+        let t = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: CGFloat(h) / 27), .foregroundColor: UIColor.white, .paragraphStyle: p, .shadow: shade]), box = t.boundingRect(with: CGSize(width: Double(w) * 0.8, height: Double(h) * 0.4), options: .usesLineFragmentOrigin, context: nil)
+        t.draw(with: CGRect(x: Double(w) * 0.1, y: Double(h) * 0.94 - box.height, width: Double(w) * 0.8, height: box.height), options: .usesLineFragmentOrigin, context: nil)
+        #endif
     }
 }
 
@@ -67,8 +73,8 @@ extension CutscenePlayer {
     func land() { clip?.recording = false; pause() }
 
     func saveClip() {
-        guard let c = clip else { return }; let p = NSSavePanel(); p.allowedContentTypes = [.mpeg4Movie]; p.nameFieldStringValue = Exporter.safe(cut.name) + " \(Int(c.start))-\(Int(c.end.rounded(.up))).mp4"; guard p.runModal() == .OK, let u = p.url else { return }
-        Task { do { try await export(to: u); say("saved \(u.lastPathComponent)"); NSWorkspace.shared.activateFileViewerSelecting([u]) } catch is CancellationError { say("stopped, nothing was saved") } catch { say("the video couldn't be made: \(error.localizedDescription)") } }
+        guard let c = clip else { return }; guard let u = Keep.place(Exporter.safe(cut.name) + " \(Int(c.start))-\(Int(c.end.rounded(.up))).mp4", .mpeg4Movie) else { return }
+        Task { do { try await export(to: u); say("saved \(u.lastPathComponent)"); Keep.done(u, show: true) } catch is CancellationError { say("stopped, nothing was saved") } catch { say("the video couldn't be made: \(error.localizedDescription)") } }
     }
     /// Draws the piece picture by picture, so it comes out smooth however fast this Mac is.
     func export(to u: URL) async throws {

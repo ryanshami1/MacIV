@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import simd
@@ -35,6 +34,7 @@ extension SandboxStage {
     }
 }
 
+#if os(macOS)
 /// The missions made by the player, in the sandbox's panel.
 struct QuestList: View {
     @EnvironmentObject var model: AppModel
@@ -85,3 +85,4 @@ struct QuestList: View {
         do { try JSONEncoder().encode(q).write(to: u, options: .atomic); stage.say("saved \(u.lastPathComponent)") } catch { stage.say(error.localizedDescription) }
     }
 }
+#endif

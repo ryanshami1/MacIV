@@ -1,5 +1,4 @@
 import AVFoundation
-import AppKit
 import CoreMedia
 import Metal
 
@@ -22,13 +21,15 @@ extension SandboxStage {
         song = nil; try await m.finish(u, sound: heard)
     }
     func exportFilm() {
-        guard let f = film else { return }; let p = NSSavePanel(); p.allowedContentTypes = [.mpeg4Movie]; p.nameFieldStringValue = f.title.replacingOccurrences(of: "/", with: "-") + ".mp4"; guard p.runModal() == .OK, let u = p.url else { return }
-        Task { do { try await export(to: u); say("saved \(u.lastPathComponent)") } catch let e as CocoaError where e.code == .userCancelled { say("export stopped") } catch { say("the video couldn't be made: \(error.localizedDescription)") } }
+        guard let f = film else { return }; guard let u = Keep.place(f.title.replacingOccurrences(of: "/", with: "-") + ".mp4", .mpeg4Movie) else { return }
+        Task { do { try await export(to: u); say("saved \(u.lastPathComponent)"); Keep.done(u) } catch let e as CocoaError where e.code == .userCancelled { say("export stopped") } catch { say("the video couldn't be made: \(error.localizedDescription)") } }
     }
 }
 
 /// Every animation in the game, as "file/clip".
 enum Moves {
+    /// Standing around.
+    static func idle(_ lib: GameLibrary) -> AnimClip? { guard let f = lib.archive("pc/anim/anim.img")["move_m@generic.wad"], let r = Resource(f.load()) else { return nil }; return r.dictionary.lazy.map { AnimClip(r, $0.1) }.first { $0.name.lowercased() == "idle" } }
     static func all(_ lib: GameLibrary) -> [String] {
         let f = lib.archive("pc/anim/anim.img").filter { $0.key.hasSuffix(".wad") }.sorted { $0.key < $1.key }, out = Box(count: f.count)
         DispatchQueue.concurrentPerform(iterations: f.count) { i in autoreleasepool { guard let r = Resource(f[i].value.load()) else { return }; let stem = String(f[i].key.dropLast(4)); let l = r.dictionary.map { stem + "/" + AnimClip(r, $0.1).name.lowercased() }.sorted(); out.set(i, l) } }

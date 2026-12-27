@@ -17,7 +17,10 @@ enum Paint {
     }
     /// Header and sizes stay the same; the content is compressed again.
     static func pack(_ r: Resource, header: Data) throws -> Data {
-        let all = Data(bytes: r.v.p, count: r.v.count) + Data(bytes: r.p.p, count: r.p.count); var out = Data(count: all.count + all.count / 100 + 4096)
+        try pack(Data(bytes: r.v.p, count: r.v.count) + Data(bytes: r.p.p, count: r.p.count), header: header)
+    }
+    static func pack(_ all: Data, header: Data) throws -> Data {
+        var out = Data(count: all.count + all.count / 100 + 4096)
         let n = out.withUnsafeMutableBytes { o in all.withUnsafeBytes { compression_encode_buffer(o.baseAddress!.assumingMemoryBound(to: UInt8.self), o.count, $0.baseAddress!.assumingMemoryBound(to: UInt8.self), all.count, nil, COMPRESSION_ZLIB) } }
         guard n > 0 else { throw ViewerError("The texture couldn't be packed.") }
         var a: UInt32 = 1, b: UInt32 = 0; all.withUnsafeBytes { p in var i = 0; while i < p.count { let e = min(i + 5552, p.count); while i < e { a &+= UInt32(p[i]); b &+= a; i += 1 }; a %= 65521; b %= 65521 } }

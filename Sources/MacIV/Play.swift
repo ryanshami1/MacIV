@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import simd
 
 /// A compiled mission script, just far enough to change which mission it names.
 struct Script {
@@ -9,10 +10,13 @@ struct Script {
         locked = m == 0x0E726373; head = raw.subdata(in: 0..<24); let c = raw.subdata(in: 24..<24 + n); code = [UInt8](locked ? key.decrypt(c) : c); rest = raw.subdata(in: (24 + n)..<raw.count)
     }
     /// Every word in the code with where it stands.
-    func words() -> [(at: Int, text: String)] {
-        let long: [UInt8: Int] = [34: 4, 35: 4, 36: 4, 40: 2, 41: 4, 42: 4, 45: 6, 46: 4, 47: 3, 48: 2, 69: 1, 70: 1, 71: 1, 72: 1]; var i = 0, out: [(Int, String)] = []
-        while i + 1 < code.count { let o = code[i]; if o == 66 { i += 2 + 8 * Int(code[i + 1]) } else if o == 67 { let n = Int(code[i + 1]), e = min(code.count, i + 2 + n); out.append((i, String(decoding: code[(i + 2)..<e].prefix { $0 != 0 }, as: UTF8.self))); i = e } else { i += 1 + (o >= 80 ? 0 : long[o] ?? 0) } }
-        return out
+    func words() -> [(at: Int, text: String)] { read().words }
+    /// Every command it gives the game, with how many values go in and come back.
+    var commands: Set<[UInt32]> { read().commands }
+    private func read() -> (words: [(at: Int, text: String)], commands: Set<[UInt32]>) {
+        let long: [UInt8: Int] = [34: 4, 35: 4, 36: 4, 40: 2, 41: 4, 42: 4, 45: 6, 46: 4, 47: 3, 48: 2, 69: 1, 70: 1, 71: 1, 72: 1]; var i = 0, out: [(at: Int, text: String)] = [], told = Set<[UInt32]>()
+        while i + 1 < code.count { let o = code[i]; if o == 66 { i += 2 + 8 * Int(code[i + 1]) } else if o == 67 { let n = Int(code[i + 1]), e = min(code.count, i + 2 + n); out.append((i, String(decoding: code[(i + 2)..<e].prefix { $0 != 0 }, as: UTF8.self))); i = e } else { if o == 45, i + 6 < code.count { told.insert([(0..<4).reduce(UInt32(0)) { $0 | UInt32(code[i + 3 + $1]) << UInt32(8 * $1) }, UInt32(code[i + 1]), UInt32(code[i + 2])]) }; i += 1 + (o >= 80 ? 0 : long[o] ?? 0) } }
+        return (out, told)
     }
     /// Puts another word in place of one: the new one goes at the end of the script, with a jump there and back.
     mutating func replace(_ at: Int, _ new: String) {
@@ -26,6 +30,20 @@ struct Script {
     }
     /// Opens all of them from the start and keeps them open.
     mutating func openBridges() { for s in islands { code.replaceSubrange(s.at..<s.at + s.size, with: s.size == 1 ? [99] : [93, 7]) } } // 3, or minus 3 turned round where there is room for two
+    /// Has this script keep another one running. The game stores in a save where its main script pauses, and goes on from there; so what is added comes right after each pause and never pauses itself, and saves work the same with it and without it.
+    mutating func keep(_ name: String) -> Int {
+        let long: [UInt8: Int] = [34: 4, 35: 4, 36: 4, 40: 2, 41: 4, 42: 4, 45: 6, 46: 4, 47: 3, 48: 2, 69: 1, 70: 1, 71: 1, 72: 1]; func four(_ v: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: v >> (8 * $0)) } }; func value(_ at: Int) -> Int { (0..<4).reduce(0) { $0 | Int(code[at + $1]) << (8 * $1) } }
+        var steps: [Int] = [], aims = Set<Int>(), i = 0; while i + 1 < code.count { steps.append(i); let o = code[i]; if [34, 35, 36, 46].contains(o), i + 4 < code.count { aims.insert(value(i + 1)) }
+            if o == 66 { let n = Int(code[i + 1]); for k in 0..<n where i + 9 + 8 * k < code.count { aims.insert(value(i + 6 + 8 * k)) }; i += 2 + 8 * n } else if o == 67 { i += 2 + Int(code[i + 1]) } else { i += 1 + (o >= 80 ? 0 : long[o] ?? 0) } }
+        let pause: [UInt8] = [45, 1, 0] + four(0x266716AC), word = [67, UInt8(name.utf8.count + 1)] + Array(name.utf8) + [0], old = code.count; func call(_ h: Int, _ take: UInt8, _ give: UInt8) -> [UInt8] { [45, take, give] + four(h) }; var done = 0
+        for (k, p) in steps.enumerated() where p + 12 < old && Array(code[p..<p + 7]) == pause {
+            // Enough whole steps to make room for a jump, none of them one that something else jumps to or that calls another part.
+            var n = k + 1, ok = true; while ok, n < steps.count, steps[n] < p + 12 { ok = ![46, 47, 48, 66, 67].contains(code[steps[n]]) && (n == k + 1 || !aims.contains(steps[n])); n += 1 }; guard ok, n < steps.count else { continue }; let from = p + 7, to = steps[n], here = code.count
+            let a = word + call(0x5A1C52C7, 1, 1) + [6], b = word + call(0x6FFE0DFD, 1, 0) + word + call(0x2A171915, 1, 1), c = word + [41] + four(1024) + call(0x4E2260B9, 2, 1) + [44] + word + call(0x09E405DB, 1, 0), end = here + a.count + b.count + c.count + 10
+            let moved = Array(code[from..<to]); code.replaceSubrange(from..<to, with: [34] + four(here) + [UInt8](repeating: 0, count: to - from - 5)); code += a + [35] + four(end) + b + [35] + four(end) + c + moved + [34] + four(to); done += 1
+        }
+        return done
+    }
     func data(_ key: GameKey) -> Data { var h = head; let n = code.count; for k in 0..<4 { h[4 + k] = UInt8(truncatingIfNeeded: n >> (8 * k)) }; return h + (locked ? key.encrypt(Data(code)) : Data(code)) + rest }
 }
 
@@ -36,8 +54,8 @@ enum Play {
     static var app: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) }
     static let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MacIV/Play")
     private static let archive = "common/data/cdimages/script.img"
-    /// Where the changed copy goes. The name sorts after every other mod's, because the last one wins.
-    static let mine = "gtaiv/drive_c/mods/~MacIV"
+    /// Where the changed files go. When two mods bring the same file, the last one by name wins; for what is inside an archive it is the first one. So there are two folders, one before and one after everyone else's.
+    static let mine = "gtaiv/drive_c/mods/~MacIV", first = "gtaiv/drive_c/mods/!!MacIV"
     static func prefix(_ e: Episode) -> String { switch e { case .iv: return "M_"; case .tlad: return "E1M_"; case .tbogt: return "E2M_" } }
 
     /// Writes the changed copy: the first mission of a new game becomes this one.
@@ -54,9 +72,12 @@ enum Play {
         if let p = q.problem({ known($0, lib) }) { throw ViewerError("The mission isn't ready: " + p + ".") }; try prepare(q.compile(lib.key) { known($0, lib) }, .iv, lib, home)
     }
     /// Free roaming, from a place in MacIV's sandbox and with what stands around there.
-    static func prepare(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary, in home: URL = home) throws {
-        var q = q, kinds = Set<String>(); let near = q.things.filter { q.usable($0) { known($0, lib) } && hypot($0.x - q.start[0], $0.y - q.start[1]) < 150 }.sorted { hypot($0.x - q.start[0], $0.y - q.start[1]) < hypot($1.x - q.start[0], $1.y - q.start[1]) }
-        q.things = Array(near.filter { let m = $0.model.lowercased(); if !kinds.contains(m), kinds.count == 14 { return false }; kinds.insert(m); return true }.prefix(40)); try prepare(q.compile(lib.key, free: true) { known($0, lib) }, e, lib, home)
+    static func prepare(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary, gmod: [GmodGuest]? = nil, show: Int = 0, drive: UUID? = nil, files: [String: Data] = [:], in home: URL = home) throws {
+        var q = q, kinds = Set<String>(); if let gmod { q.things = q.things.map { t in guard t.isGmod, let g = gmod.first(where: { $0.path == t.model }) else { return t }; var t = t; t.model = g.place; t.episode = ""; return t } }
+        let near = q.things.filter { q.usable($0) { known($0, lib) } && hypot($0.x - q.start[0], $0.y - q.start[1]) < 150 }.sorted { hypot($0.x - q.start[0], $0.y - q.start[1]) < hypot($1.x - q.start[0], $1.y - q.start[1]) }
+        q.things = Array(near.filter { let m = $0.model.lowercased(); if !kinds.contains(m), kinds.count == 14 { return false }; kinds.insert(m); return true }.prefix(40)); try prepare(q.compile(lib.key, free: true, gmod: gmod.map { GmodList(lib, guests: $0) }, show: show, outfit: Outfit.pieces(e), drive: drive) { known($0, lib) }, e, lib, home)
+        for (n, d) in files { let to = home.appendingPathComponent(mine + "/" + n); try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try d.write(to: to) }
+        if let gmod, !gmod.isEmpty { let to = home.appendingPathComponent(first + "/" + PedPort.archive); try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try Rewriter.excerpt(gmod.flatMap(\.files), of: lib.root.appendingPathComponent(PedPort.archive), to: to, lib.key) }
     }
     static func prepare(_ c: Cutscene, _ lib: GameLibrary, in home: URL = home) throws { try prepare(Self.show(c, lib.key), c.episode, lib, home) }
     /// A script that plays one cutscene and then leaves the player in the city.
@@ -68,13 +89,13 @@ enum Play {
         a.word(c.name); a.call(0x53591DD7, 1, 0); until(0x5DE43980); a.int(0); a.call(0x4E68316C, 1, 0); a.call(0x1D8C324A, 0, 0); a.int(500); a.call(0x04D72200, 1, 0); until(0x4ECE1AD2); a.word(c.name); a.call(0x62EF058E, 1, 0)
         a.int(500); a.call(0x04D72200, 1, 0); a.get(index); a.int(1); a.call(0x1A6203EA, 2, 0); let rest = a.label(); a.mark(rest); wait(100); a.jump(rest); return a.script(locals: 8, key)
     }
-    private static func clear(_ home: URL) throws { let f = FileManager.default; for n in [mine, "gtaiv/drive_c/mods/MacIV", "game"] { let u = home.appendingPathComponent(n); if f.fileExists(atPath: u.path) { try f.removeItem(at: u) } } }
+    private static func clear(_ home: URL) throws { let f = FileManager.default; for n in [mine, first, "gtaiv/drive_c/mods/MacIV", "game"] { let u = home.appendingPathComponent(n); if f.fileExists(atPath: u.path) { try f.removeItem(at: u) } } }
     private static func write(_ e: Episode, _ lib: GameLibrary, _ home: URL, _ more: [ArchiveOp] = [], _ change: (inout Script) -> Bool) throws {
-        try clear(home); let f = FileManager.default, file = e.rawValue + archive, to = home.appendingPathComponent(e == .iv ? mine : "game").appendingPathComponent(file)
+        try clear(home); let f = FileManager.default, file = e.rawValue + archive, to = home.appendingPathComponent(e == .iv ? first : "game").appendingPathComponent(file)
         guard let main = lib.archive(file)["main.sco"], var s = Script(main.load(), lib.key), change(&s) else { throw ViewerError("MacIV can't find where the game starts its missions.") }
-        s.openBridges(); let others = ["elizabeta2.sco"].compactMap { n in lib.archive(file)[n].flatMap { Script($0.load(), lib.key) }.map { t in var t = t; t.openBridges(); return ArchiveOp(name: n, data: t.data(lib.key)) } }
+        s.openBridges(); let others = ["elizabeta2.sco"].compactMap { n in lib.archive(file)[n].flatMap { Script($0.load(), lib.key) }.map { t in var t = t; t.openBridges(); return ArchiveOp(name: n, data: t.data(lib.key)) } }; let track = Tracker.on ? Tracker.files(&s, lib.key) : []
         if e == .iv { try f.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true) } else { try links(lib.root, home.appendingPathComponent("game"), around: file) }
-        try f.copyItem(at: lib.root.appendingPathComponent(file), to: to); try f.setAttributes([.posixPermissions: 0o644], ofItemAtPath: to.path); try Rewriter.apply([ArchiveOp(name: "main.sco", data: s.data(lib.key))] + others + more, to: to, lib.key)
+        try f.copyItem(at: lib.root.appendingPathComponent(file), to: to); try f.setAttributes([.posixPermissions: 0o644], ofItemAtPath: to.path); try Rewriter.apply([ArchiveOp(name: "main.sco", data: s.data(lib.key))] + others + more + track, to: to, lib.key)
     }
     /// A folder that leads to the installed game's files, all but one, which is left out for a changed copy. Liberty Pro Max reads changed archives of the main game from its mods folder, but not those of the episodes.
     private static func links(_ game: URL, _ to: URL, around file: String) throws {
@@ -94,8 +115,16 @@ enum Play {
         if on { for m in mods.list() where !f.fileExists(atPath: here.appendingPathComponent(m.name).path) { try f.createSymbolicLink(at: here.appendingPathComponent(m.name), withDestinationURL: mods.dir.appendingPathComponent(m.name)) } }
     }
     static func known(_ m: String, _ lib: GameLibrary) -> Bool { [".wdd", ".wft"].contains { lib.find(m + $0, .iv) != nil } }
+    /// A drive in one car, with its changes, on a long street.
+    static func trial(_ c: Garage.Car, _ lib: GameLibrary) throws -> (Quest, UUID) {
+        let roads = Roads(lib.archive("pc/data/cdimages/paths.img")); guard let l = roads.lane([904, -510, 16], within: 60) else { throw ViewerError("MacIV can't find a street to drive on.") }; let k = roads.links[l.link], d = roads.along(l.link), o = roads.nodes[k.from].at + d * l.along + [0, 0, 0.2], a = o + Roads.right(d) * 3, turn = atan2(-d.x, d.y)
+        var q = Quest(); q.title = ""; q.start = [a.x, a.y, a.z]; q.turn = turn; q.hour = 13; let t = Thing(kind: .car, model: c.choice.model, episode: "", x: o.x, y: o.y, z: o.z, turn: turn); q.things = [t]; return (q, t.id)
+    }
+    @MainActor static func open(car c: Garage.Car, _ files: [String: Data], _ lib: GameLibrary) async throws { try await open(.iv, lib, ["GTAIV_TRAINER": "1"]) { let (q, id) = try trial(c, lib); try prepare(sandbox: q, .iv, lib, drive: id, files: files) } }
     @MainActor static func open(_ q: Quest, _ lib: GameLibrary) async throws { try await open(.iv, lib) { try prepare(q, lib) } }
     @MainActor static func open(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary) async throws { try await open(e, lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: q, e, lib) } }
+    /// The same with a spawn menu, physics gun and tool gun after Garry's Mod, and its people if that game is on this Mac.
+    @MainActor static func open(garry q: Quest, _ a: Assets) async throws { try await open(.iv, a.lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: q, .iv, a.lib, gmod: PedPort.guests(q.things.filter { $0.isGmod && $0.kind == .person }.sorted { hypot($0.x - q.start[0], $0.y - q.start[1]) < hypot($1.x - q.start[0], $1.y - q.start[1]) }.map(\.model), a).guests) } }
     @MainActor static func open(_ c: Cutscene, _ lib: GameLibrary) async throws { try await open(c.episode, lib) { try prepare(c, lib) } }
     @MainActor static func open(_ m: Mission, _ lib: GameLibrary) async throws { try await open(m.episode, lib) { try prepare(m, lib) } }
     /// What Liberty Pro Max's own launcher would switch on. Without this it draws in a simpler way that, for one, doesn't cut the small map into a circle.
@@ -110,7 +139,7 @@ enum Play {
         if !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty { throw ViewerError("Liberty Pro Max is already open. Close it first, then play the mission.") }
         try await Task.detached(priority: .userInitiated) { try settle(); try bring(PortMods(), on: UserDefaults(suiteName: id)?.object(forKey: "Mods") as? Bool ?? true); try ready() }.value
         let c = NSWorkspace.OpenConfiguration(); c.arguments = ["--no-launcher", "--game-dir", folder(e, lib).path] + (e == .iv ? [] : ["--", "-episode", e == .tlad ? "1" : "2"])
-        c.environment = looks(UserDefaults(suiteName: id)).merging(["XDG_DATA_HOME": home.path, "GTAIV_MODS": "1", "GTAIV_SKIP_INTRO": "1", "GTAIV_FULLSCREEN": "desktop", "GTAIV_CONTINUE": "1", "GTAIV_EPISODES": e == .iv ? "0" : "1"]) { $1 }.merging(more) { $1 }; c.createsNewApplicationInstance = true
+        c.environment = looks(UserDefaults(suiteName: id)).merging(["XDG_DATA_HOME": home.path, "GTAIV_MODS": "1", "GTAIV_SKIP_INTRO": "1", "GTAIV_FULLSCREEN": "desktop", "GTAIV_CONTINUE": "1", "GTAIV_EPISODES": e == .iv ? "0" : "1"]) { $1 }.merging(LiveReader.settings(UserDefaults.standard.bool(forKey: "i4On"))) { $1 }.merging(more) { $1 }; c.createsNewApplicationInstance = true
         _ = try await NSWorkspace.shared.openApplication(at: app, configuration: c)
     }
 }

@@ -28,6 +28,6 @@ extension Audit {
                 var items: [SceneItem] = []; let c = s.clip(t); for k in 0..<4 { let r = simd_quatf(angle: k == 1 ? 1.57 : k == 3 ? 2.6 : 3.14, axis: [0, 0, 1])
                     items.append(SceneItem(model: m, world: trs([Float(k) * max(1.2, m.radius * 1.3), 0, 0], r), pose: k < 2 || c == nil || e.kind != .person ? nil : m.skeleton?.pose([c!], Float(c!.frames) * (k == 2 ? 0 : 0.5)))) }
                 let w = max(1.2, m.radius * 1.3), cam = ViewCamera(eye: [w * 1.5, -w * 4.6, m.center.z + (e.kind == .person ? m.radius * 0.8 : 0.3)], rotation: noRotation, fov: 34); var f = FrameU(); f.viewProj = cam.viewProj(aspect: 1.6); f.eye = .init(cam.eye, 0)
-                if let i = Snapshot.image(width: 1200, height: 750, clear: (0.3, 0.33, 0.36), { Renderer.shared.draw($0, frame: f, lights: [], items: items, batches: []) }) { Snapshot.write(i, URL(fileURLWithPath: a[0] + "/" + e.path.replacingOccurrences(of: "/", with: "_") + ".png")) } } }
+                if let i = Snapshot.image(width: 1200, height: 750, clear: (0.3, 0.33, 0.36), { Renderer.shared.draw($0, frame: f, lights: [], items: items, batches: []) }) { Snapshot.save(i, URL(fileURLWithPath: a[0] + "/" + e.path.replacingOccurrences(of: "/", with: "_") + ".png")) } } }
     }
 }

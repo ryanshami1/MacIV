@@ -1,4 +1,5 @@
 import Foundation
+import os
 import CommonCrypto
 import Compression
 
@@ -29,8 +30,8 @@ final class GameKey: @unchecked Sendable {
 
     /// Tries every aligned 32-byte window of the exe against a known encrypted archive header.
     static func find(exe: URL, sample: URL) throws -> GameKey {
-        let h = try FileHandle(forReadingFrom: sample); defer { try? h.close() }
-        guard let header = try h.read(upToCount: 16), header.count == 16 else { throw ViewerError("Can't read \(sample.lastPathComponent).") }
+        // Through ReadFile, as i4 may have to get this piece first.
+        let header = try ReadFile(sample).read(0, 16); guard header.count == 16, header.contains(where: { $0 != 0 }) else { throw ViewerError("Can't read \(sample.lastPathComponent).") }
         let exeData = try Data(contentsOf: exe, options: .mappedIfSafe)
         // Only the position is remembered, so later launches are instant.
         let memo = "keyOffset-\(exeData.count)"
@@ -61,13 +62,25 @@ final class GameKey: @unchecked Sendable {
     }
 }
 
+/// A file that may not be here yet, as in i4, where the pieces come from the Mac when they are needed.
+protocol Distant: AnyObject, Sendable { func fetch(_ off: Int, _ n: Int) -> Bool }
+
 /// Read-only, thread-safe access to a file.
 final class ReadFile: @unchecked Sendable {
-    let fd: Int32; let url: URL
-    init(_ u: URL) throws { url = u; fd = open(u.path, O_RDONLY); if fd < 0 { throw ViewerError("Can't open \(u.lastPathComponent).") } }
+    /// Set by i4.
+    nonisolated(unsafe) static var distant: ((URL) -> Distant?)?
+    /// Whether it makes sense to ask again for what didn't come. Set by i4.
+    nonisolated(unsafe) static var reachable: (() -> Bool)?
+    /// How often a piece didn't come, on this thread. What was made in the meantime is incomplete and must not be kept.
+    static var misses: Int { Thread.current.threadDictionary["misses"] as? Int ?? 0 }
+    private static let missed = OSAllocatedUnfairLock(initialState: 0)
+    /// The same for all threads together.
+    static var allMisses: Int { missed.withLock { $0 } }
+    let fd: Int32; let url: URL; private let far: Distant?
+    init(_ u: URL) throws { url = u; far = Self.distant?(u); fd = open(u.path, O_RDONLY); if fd < 0 { throw ViewerError("Can't open \(u.lastPathComponent).") } }
     deinit { close(fd) }
     func read(_ off: Int, _ n: Int) -> Data {
-        guard n > 0, n < 1 << 30 else { return Data() }
+        guard n > 0, n < 1 << 30 else { return Data() }; if let far, !far.fetch(off, n) { Thread.current.threadDictionary["misses"] = Self.misses + 1; Self.missed.withLock { $0 += 1 }; return Data() }
         var d = Data(count: n)
         let got = d.withUnsafeMutableBytes { pread(fd, $0.baseAddress!, n, off_t(off)) }
         return got == n ? d : d.prefix(max(0, got))
@@ -136,3 +149,6 @@ final class Resource: @unchecked Sendable {
         return (0..<v.short(20)).compactMap { i in ptr(a + 4 * i).map { (v.u32(k + 4 * i), $0) } }
     }
 }
+
+/// One change to an archive: new contents for a file, or nil to take it out.
+struct ArchiveOp { let name: String, data: Data? }

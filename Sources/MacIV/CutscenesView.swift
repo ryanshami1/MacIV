@@ -5,7 +5,7 @@ struct CutscenesView: View {
     @State private var text = ""; private var ep: Episode? { model.episode }
     private var list: [AppModel.SceneInfo] { let q = text.lowercased(); return model.scenes.filter { (ep == nil || $0.cut.episode == ep) && (q.isEmpty || $0.find.contains(q)) } }
     var body: some View {
-        HStack(spacing: 0) {
+        Split(open: model.scenes.contains { $0.id == model.scene }, close: { model.scene = nil }) {
             VStack(alignment: .leading, spacing: 10) {
                 Search(hint: "name, character or line", text: $text)
                 Pivot(items: [(Episode?.none, "all"), (.iv, "iv"), (.tlad, "damned"), (.tbogt, "gay tony")], pick: $model.episode)
@@ -15,7 +15,8 @@ struct CutscenesView: View {
                         .onAppear { if let s = model.scene { r.scrollTo(s, anchor: .center) } }
                 }
                 Text("\(l.count) cutscenes").font(.plain(11)).foregroundStyle(Metro.dim)
-            }.frame(width: 300).padding(.leading, 28).padding(.bottom, 14)
+            }
+        } detail: {
             if let s = model.scenes.first(where: { $0.id == model.scene }) { SceneDetail(info: s).id(s.id).arrive(50) }
             else { Text("pick a cutscene").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
@@ -31,9 +32,13 @@ struct SceneDetail: View {
         let c = info.cut, f = c.file, t = things
         ScrollView { VStack(alignment: .leading, spacing: 14) {
             Text(c.name).font(.system(size: 54, weight: .thin)); Text(c.episode.title).font(.plain(14)).foregroundStyle(Metro.dim).padding(.top, -14)
-            HStack(spacing: 8) {
+            Flow(gap: 8) {
                 Tile(title: "play", value: f.duration.clock, icon: "play.fill", color: Metro.cobalt) { model.play(c) }
+                #if os(macOS)
                 if c.parent == nil, Play.app != nil { Tile(title: "play in the game", value: "", icon: "gamecontroller", color: Metro.magenta) { model.playInGame(c) }.help("opens Liberty Pro Max and plays this scene there") }
+                #else
+                KeepTile(cut: c)
+                #endif
                 fact("\(f.sections.count)", f.sections.count == 1 ? "part" : "parts", "square.stack")
                 fact("\(Set(f.sections.map(\.camera)).count)", "camera", "video")
                 fact("\(Set(f.sections.flatMap(\.lights)).count)", "lights", "lightbulb")
@@ -45,14 +50,16 @@ struct SceneDetail: View {
                 let l = t.filter { $0.kind == k }
                 if !l.isEmpty { Heading(title); Flow { ForEach(l) { x in Text(x.name).font(.plain(13)).padding(.horizontal, 10).padding(.vertical, 7).background(color).help(x.id) } } }
             }
+            #if os(macOS)
             HStack(spacing: 8) {
                 if !c.sound.isEmpty { Flat(title: "export sound", icon: "square.and.arrow.down", color: Metro.emerald) { let lib = model.lib!; model.export { d in try Exporter.check(d, lib); guard let s = Sound.timeline(c) else { return "the sound couldn't be read" }; try s.wav.write(to: d.appendingPathComponent(Exporter.safe(c.name) + ".wav")); return "saved \(c.name).wav" } } }
                 if !info.lines.isEmpty { Flat(title: "export subtitles", icon: "square.and.arrow.down", color: Metro.violet) { let lib = model.lib!, l = info.lines; model.export { d in try Exporter.check(d, lib); try Self.srt(l).write(to: d.appendingPathComponent(Exporter.safe(c.name) + ".srt"), atomically: true, encoding: .utf8); return "saved \(c.name).srt" } } }
             }.padding(.top, 8)
+            #endif
             Heading("subtitles")
             if info.lines.isEmpty { Text(f.subtitles.isEmpty ? "none in this scene" : "the game's text file has no words for this scene").foregroundStyle(Metro.dim) }
             LazyVStack(alignment: .leading, spacing: 5) { ForEach(Array(info.lines.enumerated()), id: \.offset) { _, l in HStack(alignment: .top, spacing: 14) { Text(l.0.start.clock).foregroundStyle(Metro.dim).monospacedDigit().frame(width: 40, alignment: .leading); Text(l.1).textSelection(.enabled) } } }
-        }.font(.plain(14)).foregroundStyle(.white).padding(.horizontal, 34).padding(.bottom, 40).frame(maxWidth: .infinity, alignment: .leading) }
+        }.font(.plain(14)).foregroundStyle(.white).padding(.horizontal, Split<EmptyView, EmptyView>.edge).padding(.bottom, 40).frame(maxWidth: .infinity, alignment: .leading) }
     }
     private func fact(_ v: String, _ t: String, _ icon: String) -> some View { VStack(alignment: .leading, spacing: 0) { Image(systemName: icon).font(.light(20)); Spacer(); Text(v).font(.light(28)); Text(t).font(.plain(14)) }.padding(14).frame(width: 110, height: 150, alignment: .leading).background(Metro.faint).accessibilityElement(children: .combine) }
     nonisolated static func srt(_ l: [(Subtitle, String)]) -> String {
@@ -68,6 +75,7 @@ struct Flow: Layout { var gap: CGFloat = 6
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { for (v, p) in zip(subviews, run(b.width, subviews).1) { v.place(at: .init(x: b.minX + p.x, y: b.minY + p.y), proposal: .unspecified) } }
 }
 
+#if os(macOS)
 struct PlayerView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var player: CutscenePlayer
@@ -141,3 +149,4 @@ private struct ClipBar: View {
         }.font(.plain(13)).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 50).background(Color(red: 0.09, green: 0.09, blue: 0.1))
     }
 }
+#endif

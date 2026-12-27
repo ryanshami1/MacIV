@@ -39,14 +39,15 @@ struct MissionsView: View {
     @State private var text = ""
     private var list: [Mission] { let q = text.lowercased(); return model.missions.filter { $0.episode == model.story && (q.isEmpty || $0.title.lowercased().contains(q) || $0.giver.contains(q)) } }
     var body: some View {
-        HStack(spacing: 0) {
+        Split(open: model.missions.contains { $0.id == model.mission }, close: { model.mission = nil }) {
             VStack(alignment: .leading, spacing: 10) {
                 Search(hint: "mission or person", text: $text)
                 Pivot(items: [(Episode.iv, "iv"), (.tlad, "damned"), (.tbogt, "gay tony")], pick: $model.story)
                 let l = list
                 ScrollView { LazyVStack(spacing: 0) { ForEach(l) { m in Row(title: m.title, detail: m.giver + "  " + (m.scenes.isEmpty ? "no cutscene" : m.scenes.count == 1 ? "1 cutscene" : "\(m.scenes.count) cutscenes"), on: model.mission == m.id) { model.mission = m.id } } } }
                 Text("\(l.count) missions").font(.plain(11)).foregroundStyle(Metro.dim)
-            }.frame(width: 300).padding(.leading, 28).padding(.bottom, 14)
+            }
+        } detail: {
             if let m = model.missions.first(where: { $0.id == model.mission }) { detail(m).id(m.id).arrive(50) }
             else { Text(model.missions.isEmpty ? "the game's mission list can't be read" : "pick a mission").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
@@ -55,10 +56,12 @@ struct MissionsView: View {
         let s = m.scenes.compactMap { id in model.scenes.first { $0.id == id } }
         return ScrollView { VStack(alignment: .leading, spacing: 14) {
             Text(m.title).font(.system(size: 48, weight: .thin)).fixedSize(horizontal: false, vertical: true); Text(m.episode.title + "  " + m.giver).font(.plain(14)).foregroundStyle(Metro.dim).padding(.top, -10)
+            #if os(macOS)
             if Play.app != nil {
                 HStack(spacing: 8) { Tile(title: "play in the game", value: "", icon: "gamecontroller", color: Metro.magenta) { model.playInGame(m) } }
                 Text("Opens Liberty Pro Max at this mission with separate saves, so yours stay as they are. It begins from a new game, so some weapons, calls or places may be missing.").font(.plain(12)).foregroundStyle(Metro.dim).fixedSize(horizontal: false, vertical: true)
             }
+            #endif
             if s.isEmpty { Text("This mission starts without a cutscene, so there is nothing to watch.").foregroundStyle(Metro.dim) } else {
                 HStack(spacing: 8) {
                     Tile(title: s.count == 1 ? "watch" : "watch all \(s.count)", value: s.reduce(0) { $0 + $1.cut.file.duration }.clock, icon: "play.fill", color: Metro.cobalt) { model.playAll(s.map(\.cut)) }
@@ -70,6 +73,6 @@ struct MissionsView: View {
                     VStack(alignment: .leading, spacing: 2) { Text(x.cut.name + "  " + x.cut.file.duration.clock).font(.plain(15)); Text(x.cast).font(.plain(12)).foregroundStyle(Metro.dim) }
                 } }
             }
-        }.font(.plain(14)).foregroundStyle(.white).padding(.horizontal, 34).padding(.bottom, 40).frame(maxWidth: .infinity, alignment: .leading) }
+        }.font(.plain(14)).foregroundStyle(.white).padding(.horizontal, Split<EmptyView, EmptyView>.edge).padding(.bottom, 40).frame(maxWidth: .infinity, alignment: .leading) }
     }
 }

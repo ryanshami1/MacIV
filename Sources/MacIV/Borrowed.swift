@@ -5,7 +5,7 @@ import simd
 /// Lets a skeleton with other bones move to GTA IV's animations, by turning each bone as much as the matching one turns.
 struct Borrowed: @unchecked Sendable {
     let donor: Skeleton, scale: Float
-    private let match: [Int?], fixed: [simd_quatf], local: [simd_float4x4], parents: [Int], bind: [simd_float4x4], hips: Int, donorHips: Int
+    let match: [Int?]; private let fixed: [simd_quatf], local: [simd_float4x4], parents: [Int], bind: [simd_float4x4], hips: Int, donorHips: Int
 
     init?(_ names: [String], _ parents: [Int], _ bind: [simd_float4x4], _ donor: Skeleton) {
         var labels = names.map(SourceModel.part)

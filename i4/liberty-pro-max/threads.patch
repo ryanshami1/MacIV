@@ -1,0 +1,28 @@
+diff --git a/src/runtime/process.cpp b/src/runtime/process.cpp
+index 74dddd6..82ff7da 100644
+--- a/src/runtime/process.cpp
++++ b/src/runtime/process.cpp
+@@ -1,6 +1,9 @@
+ // Process and thread bring-up: arena, image, PEB/TEB, TLS, stacks, and the
+ // host threads that run guest code.
+ 
++#ifdef __APPLE__
++#include <TargetConditionals.h>
++#endif
+ #include <pthread.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+@@ -48,7 +51,13 @@ gaddr g_next_teb = 0;  // the next TEB is below it (kTebTop, kTebTop64)
+ // Host stack for each guest thread. Guest call depth maps 1:1 onto host
+ // call depth, and lifted frames are larger than the originals, so be
+ // generous; the memory is only touched as needed.
++#if defined(__APPLE__) && TARGET_OS_IOS
++// Without the extended virtual addressing entitlement an iPhone app has about
++// 3.5 GB of addresses next to the guest's 4 GB: 256 MB for each thread is too much.
++constexpr size_t kHostStack = 16u << 20;
++#else
+ constexpr size_t kHostStack = 256u << 20;
++#endif
+ 
+ // Slots of a thread's static TLS array (fs:[0x2C], gs:[0x58]): the EXE's
+ // (0) and one per lifted DLL with static TLS (MapModule).

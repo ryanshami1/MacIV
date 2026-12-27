@@ -11,7 +11,13 @@ final class Assets: @unchecked Sendable {
     private var used: [String: Int] = [:], round = 0
     private var worlds: [Episode: World] = [:]
     private let worldLock = NSLock()
-    func world(_ e: Episode) -> World { worldLock.lock(); defer { worldLock.unlock() }; if let w = worlds[e] { return w }; let w = World(lib, e); worlds[e] = w; return w }
+    func world(_ e: Episode) -> World { worldLock.lock(); defer { worldLock.unlock() }; if let w = worlds[e] { return w }; let before = ReadFile.misses, w = World(lib, e); if ReadFile.misses != before { torn.insert(e) }; worlds[e] = w; return w }
+    /// Worlds that couldn't be read completely. The next place that is loaded reads them again, and everything made from them.
+    private var torn = Set<Episode>()
+    private func mend(_ e: Episode) {
+        worldLock.lock(); defer { worldLock.unlock() }; guard torn.remove(e) != nil else { return }; worlds[e] = nil
+        lock.lock(); for k in used.keys where k.hasPrefix("map:") { models[k] = nil; textures[k] = nil; names[k] = nil; used[k] = nil }; lock.unlock()
+    }
     init(_ l: GameLibrary) { lib = l }
     private let gmodLock = NSLock(); private var gmodFiles: Gmod?
     /// Garry's Mod's files on this Mac, listed the first time they're wanted.
@@ -23,7 +29,8 @@ final class Assets: @unchecked Sendable {
 
     private func cached<T>(_ get: () -> T?, _ set: (T) -> Void, _ make: () -> T) -> T {
         lock.lock(); if let x = get() { lock.unlock(); return x }; lock.unlock()
-        let v = make(); lock.lock(); set(v); lock.unlock(); return v
+        // Something that couldn't be read completely is used, but not kept, so that it is read again the next time.
+        let before = ReadFile.misses, v = make(); if ReadFile.misses == before { lock.lock(); set(v); lock.unlock() }; return v
     }
     private func upload(_ t: [UInt32: TextureData]) -> [UInt32: MTLTexture] { t.compactMapValues { gpu.texture($0) } }
     /// A texture dictionary file, plus the names inside it.
@@ -44,11 +51,13 @@ final class Assets: @unchecked Sendable {
 
     func model(_ name: String, _ e: Episode, variation: [(slot: Int, drawable: Int, texture: Int)] = [], paint: [Int] = [], worn: [(slot: Int, index: Int)] = [], level: Int = 0) -> GPUModel {
         let n = name.lowercased(), key = "\(level)\(worn.map { "\($0.slot):\($0.index)" })\(e.rawValue)\(n)|\(variation.map { "\($0.slot),\($0.drawable),\($0.texture)" }.joined(separator: ";"))|\(paint)"
-        return cached({ models[key] }, { $0.name = n; models[key] = $0 }) {
-            if n == "player" { return player(e, variation) }
-            if let w = lib.find(n + ".wdd", e) { let g = ped(n, w, e, variation, level); wear(worn, n, e, g); return g }
-            if let f = lib.find(n + ".wft", e) { return vehicle(n, f, e, paint, level) }
-            return lib.find(n + ".wdr", e).map { prop(n, $0) { self.lib.find(n + ".wtd", e) } } ?? GPUModel()
+        return cached({ if models[key] != nil { used[key] = round }; return models[key] }, { models[key] = $0; used[key] = round }) {
+            let g: GPUModel
+            if n == "player" { g = player(e, variation) }
+            else if let w = lib.find(n + ".wdd", e) { g = ped(n, w, e, variation, level); wear(worn, n, e, g) }
+            else if let f = lib.find(n + ".wft", e) { g = vehicle(n, f, e, paint, level) }
+            else { g = lib.find(n + ".wdr", e).map { prop(n, $0) { self.lib.find(n + ".wtd", e) } } ?? GPUModel() }
+            g.name = n; return g
         }
     }
 
@@ -154,11 +163,12 @@ final class Assets: @unchecked Sendable {
             return g
         }
     }
-    func surroundings(_ p: [SIMD3<Float>], _ e: Episode, radius: Float = 220, removing: [(SIMD3<Float>, String)]) -> (batches: [StaticBatch], lamps: LampGrid) {
-        var groups: [String: (MapObject, [simd_float4x4])] = [:], inside = Set<String>(), lamps: [CityLightU] = []
+    func surroundings(_ p: [SIMD3<Float>], _ e: Episode, radius: Float = 220, removing: [(SIMD3<Float>, String)], told: (@Sendable (Double) -> Bool)? = nil) -> (batches: [StaticBatch], lamps: LampGrid) {
+        var groups: [String: (MapObject, [simd_float4x4])] = [:], inside = Set<String>(), lamps: [CityLightU] = []; mend(e)
         for i in world(e).around(p, radius: radius, far: 2600, removing: removing) { if i.indoors { inside.insert(i.object.name) }; groups[i.object.name, default: (i.object, [])].1.append(i.transform) }
-        let list = groups.sorted { $0.key < $1.key }.map(\.value); var out = [StaticBatch?](repeating: nil, count: list.count); let l = NSLock()
+        let list = groups.sorted { $0.key < $1.key }.map(\.value); var out = [StaticBatch?](repeating: nil, count: list.count), done = 0; let l = NSLock()
         DispatchQueue.concurrentPerform(iterations: list.count) { i in autoreleasepool {
+            if let told { l.lock(); done += 1; let d = Double(done) / Double(list.count); l.unlock(); if !told(d) { return } }
             let (o, at) = list[i], g = self.mapModel(o, e); if g.meshes.isEmpty { return }
             if let b = gpu.device.makeBuffer(bytes: at, length: at.count * 64) { let lit = g.lamps.isEmpty ? [] : at.flatMap { m in g.lamps.compactMap { $0.placed(m, always: inside.contains(o.name)) } }; l.lock(); var s = StaticBatch(model: g, buffer: b, count: at.count); s.indoors = inside.contains(o.name); out[i] = s; lamps += lit; l.unlock() }
         } }
@@ -167,7 +177,7 @@ final class Assets: @unchecked Sendable {
 
     /// The city around one point: detailed nearby, stand-ins out to `far`, and the lamps.
     func city(_ eye: SIMD3<Float>, _ e: Episode, radius: Float, far: Float) -> (batches: [StaticBatch], lamps: LampGrid) {
-        lock.lock(); round += 1; lock.unlock()
+        mend(e); lock.lock(); round += 1; lock.unlock()
         var groups: [String: (MapObject, [simd_float4x4])] = [:], inside = Set<String>()
         for i in world(e).around([eye], radius: radius, far: far, removing: []) { if i.indoors { inside.insert(i.object.name) }; groups[i.object.name, default: (i.object, [])].1.append(i.transform) }
         let list = groups.sorted { $0.key < $1.key }.map(\.value); var out = [StaticBatch?](repeating: nil, count: list.count), lamps: [CityLightU] = []; let l = NSLock()
@@ -178,12 +188,22 @@ final class Assets: @unchecked Sendable {
         } }
         trim(); return (out.compactMap { $0 }, LampGrid(lamps, around: eye))
     }
+    /// Before another cutscene: what the last few didn't use goes when room gets short. The people and cars of old scenes go too.
+    func turnPage() {
+        lock.lock(); round += 1; lock.unlock(); trim(); lock.lock(); defer { lock.unlock() }; guard gpu.device.currentAllocatedSize > 900_000_000 else { return }
+        for (k, n) in used where !k.hasPrefix("map:") && n < round - 3 { models[k] = nil; textures[k] = nil; names[k] = nil; used[k] = nil }
+    }
     /// Forgets a model that isn't on the street any more.
     func letGo(_ g: GPUModel) { lock.lock(); for (k, v) in models where v === g { models[k] = nil }; lock.unlock() }
     /// Lets go of map models and pictures not wanted lately, once there are a lot of them.
     private func trim() {
-        lock.lock(); defer { lock.unlock() }; let size = gpu.device.currentAllocatedSize; guard size > 1_600_000_000 else { return }
-        let keep = size > 2_800_000_000 ? 1 : 4
+        #if os(iOS)
+        let some = 900_000_000, many = 1_400_000_000   // a phone closes an app that takes too much
+        #else
+        let some = 1_600_000_000, many = 2_800_000_000
+        #endif
+        lock.lock(); defer { lock.unlock() }; let size = gpu.device.currentAllocatedSize; guard size > some else { return }
+        let keep = size > many ? 1 : 4
         for (k, n) in used where k.hasPrefix("map:") && n < round - keep { models[k] = nil; textures[k] = nil; names[k] = nil; used[k] = nil }
     }
 }

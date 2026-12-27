@@ -1,0 +1,113 @@
+diff --git a/src/touch_ios.mm b/src/touch_ios.mm
+index 76268ff..095b3ad 100644
+--- a/src/touch_ios.mm
++++ b/src/touch_ios.mm
+@@ -69,8 +69,46 @@
+      {"Menu", 2600, 1920, 60, START, false}},
+ };
+ 
+-constexpr CGFloat kStickRadius = 125;
+-constexpr CGFloat kLookFullSpeed = 840;  // points a second for the right stick at full
++// The iPhone's own layouts, in points on an 844 x 390 screen (x from the left,
++// y from the top, r the radius): the iPad's come out too small to hit.
++bool Phone() { return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone; }
++constexpr float PX(float x) { return x / 844 * 2732; }
++constexpr float PY(float y) { return (1 - y / 390) * 2048; }
++const std::vector<Def> kPhoneLayouts[3] = {
++    {{"Fire", PX(770), PY(235), 36, kRightTrigger, true},
++     {"Aim", PX(680), PY(285), 30, kLeftTrigger, true},
++     {"Run", PX(765), PY(335), 30, A, false},
++     {"Jump", PX(690), PY(205), 25, X, false},
++     {"Enter", PX(750), PY(150), 25, Y, false},
++     {"Cover", PX(600), PY(335), 23, RB, false},
++     {"Reload", PX(610), PY(265), 23, B, false},
++     {"Crouch", PX(540), PY(350), 22, LS, false},
++     {"Weapon", PX(620), PY(200), 22, RIGHT, false},
++     {"Phone", PX(790), PY(85), 20, UP, false},
++     {"Menu", PX(790), PY(34), 19, START, false},
++     {"Map", PX(64), PY(34), 19, START, false}},
++    {{"Gas", PX(765), PY(315), 40, kRightTrigger, true},
++     {"Brake", PX(670), PY(335), 34, kLeftTrigger, true},
++     {"Hand\nbrake", PX(690), PY(255), 28, RB, false},
++     {"Exit", PX(775), PY(220), 25, Y, false},
++     {"Horn", PX(600), PY(285), 23, LS, false},
++     {"Radio", PX(540), PY(350), 21, RIGHT, false},
++     {"Look\nback", PX(602), PY(350), 21, RS, false},
++     {"Camera", PX(790), PY(135), 21, BACK, false},
++     {"Phone", PX(790), PY(85), 20, UP, false},
++     {"Menu", PX(790), PY(34), 19, START, false},
++     {"Map", PX(64), PY(34), 19, START, false}},
++    {{"Accept", PX(765), PY(315), 38, A, true},
++     {"Back", PX(675), PY(335), 32, B, false},
++     {"Prev", PX(600), PY(345), 23, LB, false},
++     {"Next", PX(690), PY(250), 23, RB, false},
++     {"Menu", PX(790), PY(34), 19, START, false}},
++};
++const std::vector<Def>& Layout(int i) { return Phone() ? kPhoneLayouts[i] : kLayouts[i]; }
++
++#define kStickRadius CGFloat(Phone() ? 62 : 125)
++// Points a second for the right stick at full.
++#define kLookFullSpeed CGFloat(Phone() ? 460 : 840)
+ 
+ Sint16 Axis(CGFloat v) { return Sint16(std::clamp(v, -1.0, 1.0) * 32767); }
+ 
+@@ -160,6 +198,7 @@ - (CGPoint)place:(const Def&)d {
+ 
+ - (CGFloat)radius:(const Def&)d {
+   const CGSize s = self.bounds.size;
++  if (Phone()) return d.r * std::min(s.width / 844, s.height / 390);
+   return d.r / 2 * std::min(s.width / 1366, s.height / 1024);
+ }
+ 
+@@ -177,7 +216,7 @@ - (void)showLayout:(int)layout {
+   [_buttons removeAllObjects];
+   _layout = layout;
+   _laidOutFor = self.bounds.size;
+-  for (const Def& d : kLayouts[layout]) {
++  for (const Def& d : Layout(layout)) {
+     UIView* v = [self circle:d.main];
+     const CGFloat r = [self radius:d];
+     const CGPoint c = [self place:d];
+@@ -188,7 +227,7 @@ - (void)showLayout:(int)layout {
+     l.numberOfLines = 2;
+     l.textAlignment = NSTextAlignmentCenter;
+     l.textColor = UIColor.whiteColor;
+-    l.font = [UIFont systemFontOfSize:r > 50 ? 22 : 16 weight:UIFontWeightSemibold];
++    l.font = [UIFont systemFontOfSize:Phone() ? r * 0.44 : r > 50 ? 22 : 16 weight:UIFontWeightSemibold];
+     l.adjustsFontSizeToFitWidth = YES;
+     [v addSubview:l];
+     [self insertSubview:v belowSubview:_ring];
+@@ -204,7 +243,7 @@ - (void)set:(int)press down:(bool)down {
+ }
+ 
+ - (void)press:(int)button down:(bool)down {
+-  const std::vector<Def>& layout = kLayouts[_layout];
++  const std::vector<Def>& layout = Layout(_layout);
+   // (Two buttons can press the same thing: held while either is.)
+   bool held = down;
+   for (const auto& [t, track] : _tracks)
+@@ -215,7 +254,7 @@ - (void)press:(int)button down:(bool)down {
+ 
+ - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+   if (_layout < 0) return;
+-  const std::vector<Def>& layout = kLayouts[_layout];
++  const std::vector<Def>& layout = Layout(_layout);
+   for (UITouch* touch in touches) {
+     const CGPoint p = [touch locationInView:self];
+     Track t;
+diff --git a/tools/ios_bundle.sh b/tools/ios_bundle.sh
+index 5eeb759..4c522df 100755
+--- a/tools/ios_bundle.sh
++++ b/tools/ios_bundle.sh
+@@ -120,6 +120,11 @@ else
+     /usr/libexec/PlistBuddy -c "Delete :$k" $ent 2>/dev/null || true
+   done
+ fi
++# A free Apple account's profile has neither of these two: they are left out
++# then (an iPhone 17e gives such an app 4 GB of addresses and 3.5 GB of memory).
++for k in com.apple.developer.kernel.extended-virtual-addressing com.apple.developer.kernel.increased-memory-limit; do
++  /usr/libexec/PlistBuddy -c "Print :$k" $prof_ent > /dev/null 2>&1 || /usr/libexec/PlistBuddy -c "Delete :$k" $ent
++done
+ # Every library must be built for this platform: dyld refuses an iOS one
+ # on tvOS only at launch, with the app already installed.
+ want=${${PLATFORM:-ios}:u}

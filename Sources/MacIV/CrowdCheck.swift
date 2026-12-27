@@ -8,7 +8,7 @@ extension CityCheck {
         guard let lib = game else { return }; let a = Assets(lib), s = SandboxStage(a, at: ([30, 480, 17], 0, -0.12), saves: false); var fails = 0
         func check(_ ok: Bool, _ t: String) { print(ok ? "ok  " : "FAIL", t); if !ok { fails += 1 } }
         func ready() async { let t = Date(); var k = 0; repeat { _ = s.render(aspect: 1.6, dt: 0.001); try? await Task.sleep(for: .milliseconds(20)); k = s.settled && s.crowd.ready ? k + 1 : 0 } while k < 5 && -t.timeIntervalSinceNow < 30 }
-        func shot(_ n: String) { if let f = s.render(aspect: 1.6, dt: 0), let i = picture(f, 1440, 900) { Snapshot.write(i, URL(fileURLWithPath: out + "/" + n + ".png")) } }
+        func shot(_ n: String) { if let f = s.render(aspect: 1.6, dt: 0), let i = picture(f, 1440, 900) { Snapshot.save(i, URL(fileURLWithPath: out + "/" + n + ".png")) } }
         let t0 = CACurrentMediaTime(); await ready(); if let r = s.crowd.roads { print("roads", r.nodes.count, "points", r.links.count, "links", r.links.filter(\.stops).count, "guarded by lights,", a.world(.iv).parking.count, "parking spaces", String(format: "%.1f s", CACurrentMediaTime() - t0)) }
         let places: [(String, String, Double)] = [("hatton", "Hatton Gardens", 17.4), ("star", "Star Junction", 13), ("hove", "Hove Beach", 9), ("night", "Lower Easton", 22.5)]
         for (n, zone, hour) in places { guard let q = s.spots.first(where: { $0.title == zone }) else { print("no", zone); continue }; var eye = SIMD3<Float>(q.x, q.y, 30); if let r = s.crowd.roads { eye.z = r.near(eye, 90).map { r.nodes[$0] }.filter { $0.count > 1 }.min { simd_distance($0.at, eye) < simd_distance($1.at, eye) }?.at.z ?? 20 }
@@ -26,7 +26,7 @@ extension CityCheck {
             let was2 = s.camera; s.look(from: was2.eye + Crowd.heading(was2.yaw) * 25 + [0, 0, 38], was2.yaw, -1.35); shot("c_\(n)_up"); s.look(from: was2.eye, was2.yaw, was2.pitch); shot("c_\(n)_2")
             check(s.crowd.cars.count > 1 && s.crowd.walkers.count > 1, "\(n): streets are alive")
             // What the crowd costs on a big screen.
-            func cost() -> (Double, Double, Int) { let t = target(2816, 1584, shared: false); var c = 0.0, g = 0.0; for k in 0..<14 { let b = CACurrentMediaTime(); guard let f = s.render(aspect: 1.78, dt: 1.0 / 60), let cb = Renderer.shared.queue.makeCommandBuffer() else { continue }; CityRenderer.shared.draw(cb, f, to: t, dt: 1.0 / 60); let e = CACurrentMediaTime() - b; cb.commit(); cb.waitUntilCompleted(); if k > 3 { c += e; g += cb.gpuEndTime - cb.gpuStartTime } }; return (c * 100, g * 100, CityRenderer.shared.draws) }
+            func cost() -> (Double, Double, Int) { let t = Renderer.target(2816, 1584, shared: false); var c = 0.0, g = 0.0; for k in 0..<14 { let b = CACurrentMediaTime(); guard let f = s.render(aspect: 1.78, dt: 1.0 / 60), let cb = Renderer.shared.queue.makeCommandBuffer() else { continue }; CityRenderer.shared.draw(cb, f, to: t, dt: 1.0 / 60); let e = CACurrentMediaTime() - b; cb.commit(); cb.waitUntilCompleted(); if k > 3 { c += e; g += cb.gpuEndTime - cb.gpuStartTime } }; return (c * 100, g * 100, CityRenderer.shared.draws) }
             let with = cost(); s.alive = false; let none = cost(); s.alive = true; print(String(format: "   big screen: processor %.1f ms (%.1f without), graphics %.1f ms (%.1f without), draws %d (%d), memory %.2f GB", with.0, none.0, with.1, none.1, with.2, none.2, Double(Renderer.shared.device.currentAllocatedSize) / 1e9))
         }
         print(fails == 0 ? "all fine" : "\(fails) failed")

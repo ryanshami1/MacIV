@@ -44,6 +44,17 @@ A few characters jump for a single frame in the game's own data, for example in 
 - For the episodes you choose the episode in the game's menu yourself, and the opening credits play first.
 - In missions you make, *get in this car* and *drive this car somewhere* haven't been tried in the game yet. Objects, Garry's Mod models, poses and car paths don't come along. Missions you make are for GTA IV itself, not the episodes.
 
+## i4
+
+- It has no files, mods or cars pages, no scene or mission maker, and it can't start missions in the real game.
+- Garry's Mod models can't be used.
+- It only gets files while it is open on the screen.
+- A cutscene waits until the city around it is there. The first time in a new part of the city that can be over 300 MB, so it takes a while on slow Wi-Fi; after that it is on the device.
+- The companion's place comes from Liberty Pro Max's log, which has a new one only every few seconds; in between the map glides. Money and stats are as of the last save, and only GTA IV's saves are read, not the episodes'. A marker on the phone isn't set in the game.
+- The radio's long mixes don't show their single songs: the game's files that MacIV can read don't say when each starts.
+- The missions themselves can't be played in it. Liberty Pro Max can be installed next to it for that (optional, experimental, see the README), but the two don't work together: it has its own saves, which don't sync through iCloud with a free Apple account.
+- The optional Liberty Pro Max was only tried on an iPhone 17e, and only its first minutes.
+
 ## Garry's Mod models
 
 - About 250 models show plain because their textures aren't on the Mac. A few that hold only animations or arms can't be shown.
@@ -59,6 +70,8 @@ A few characters jump for a single frame in the game's own data, for example in 
 
 ## Mods and editing
 
+- Car tuning can't be used together with another mod that changes `handling.dat`, and the car tracker not with one that changes the game's `main.sco`.
+- On the radio, some songs only show the name of their file, because the game has no title for them.
 - Plugins (`.asi`, `.dll`) don't run in Liberty Pro Max, and it takes no changes to the episodes' IMG archives.
 - In RPF archives (the player's clothes, and sounds) files can be replaced, but not added or removed.
 - Sounds can't be made from WAV or MP3 files; only files already in the game's format can go in.

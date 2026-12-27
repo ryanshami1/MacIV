@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import simd
 
@@ -29,6 +30,11 @@ import simd
     @Published var saving: Double?
     @Published private(set) var note = ""
     var stopSaving = false
+    /// Tells the loading to stop when the scene is closed.
+    private final class Quit: @unchecked Sendable { var now: Bool { get { on.withLock { $0 } } set { on.withLock { $0 = newValue } } }; private let on = OSAllocatedUnfairLock(initialState: false) }
+    private let quit = Quit()
+    /// The surroundings are in too.
+    @Published private(set) var whole = false
     private(set) var sound: Sound?
     func say(_ s: String) { note = s; Task { try? await Task.sleep(for: .seconds(6)); if note == s { note = "" } } }
     private var aspect: Float = 1.6
@@ -46,7 +52,19 @@ import simd
         Task { [weak self] in
             let say: @Sendable (String) -> Void = { s in Task { @MainActor in if self?.status != nil { self?.status = "loading " + s } } }
             async let sound = Task.detached(priority: .userInitiated) { Sound.timeline(c) }.value
+            #if os(iOS)
+            // A phone gets everything over Wi-Fi the first time. The scene waits for the city as long as some of it keeps coming.
+            let quit = self?.quit ?? .init(), lost: @Sendable (Int) -> Bool = { ReadFile.allMisses != $0 && ReadFile.reachable?() == true && !quit.now }
+            let s = await Task.detached(priority: .userInitiated) { () -> Stage in
+                assets.turnPage(); var go = 0; while true { let before = ReadFile.allMisses, s = Stage(c, assets, surroundings: false, progress: say); go += 1; if go == 4 || !lost(before) { return s }; Thread.sleep(forTimeInterval: 3.2) } }.value
+            guard self?.closed == false else { return }; say("the city"); let part = OSAllocatedUnfairLock(initialState: (0, Date()))
+            Task { var go = 0; while true { let before = ReadFile.allMisses
+                let f = await Task.detached(priority: .userInitiated) { s.surround { d in let p = Int(d * 100), new = part.withLock { x in if p == x.0 { return false }; x = (p, Date()); return true }; if new { say("the city, \(p)%") }; return !quit.now } }.value
+                if quit.now { return }; s.show(f); go += 1; if go == 4 || !lost(before) { break }; try? await Task.sleep(for: .seconds(3.2)) }; self?.whole = true }
+            let x = await sound; while self?.whole == false, !quit.now, part.withLock({ -$0.1.timeIntervalSinceNow < 20 }) { try? await Task.sleep(for: .milliseconds(50)) }
+            #else
             let s = await Task.detached(priority: .userInitiated) { Stage(c, assets, progress: say) }.value, x = await sound
+            #endif
             guard let self, !self.closed else { return }
             self.stage = s; self.sound = x; self.audio.load(x); let l = assets.lib; self.photo.name = { [weak self] in (self?.cut.name ?? "cutscene") + " photo" }; self.photo.guardFolder = { try Exporter.check($0, l) }
             self.photo.take = { [weak self] w in guard let self, let c = self.view(self.time) else { return nil }; let h = Int((Float(w) / self.aspect).rounded()) & ~1; var f = self.frame(self.time, c, aspect: Float(w) / Float(h)); f.focus = self.photo.focus; return f.picture(w, h) }
@@ -55,7 +73,7 @@ import simd
             if autoplay, self.status == nil { self.play() }
         }
     }
-    func close() { closed = true; playing = false; stopSaving = true; audio.set(playing: false); audio.load(nil); stage = nil }
+    func close() { closed = true; quit.now = true; playing = false; stopSaving = true; audio.set(playing: false); audio.load(nil); stage = nil }
 
     func play() { guard stage != nil, status == nil else { return }; if time >= duration - 0.05 { seek(0) }; audio.seek(time); audio.set(playing: true); playing = true }
     func pause() { playing = false; audio.set(playing: false) }
@@ -116,10 +134,12 @@ import simd
     private(set) var time: Float = 0
     @Published var playing = true
     @Published private(set) var shown: Float = 0
-    func show(_ g: GPUModel) { model = g; clip = nil
+    func show(_ g: GPUModel, keep: Bool = false, close: Float = 1) { model = g; if keep { return }; clip = nil
         // Vehicles keep their parts on bones, so measure those too.
         var c = g.center, r = g.radius; if let sk = g.skeleton, !g.wheelBones.isEmpty { let p = sk.bind.map { SIMD3($0.columns.3.x, $0.columns.3.y, $0.columns.3.z) }; c = p.reduce(.zero, +) / Float(p.count); r = max(r, 2.6) }
-        orbit.frame(center: c, radius: r); if abs(orbit.yaw) > 100 { orbit.yaw = 0 } }
+        orbit.frame(center: c, radius: r * close); if abs(orbit.yaw) > 100 { orbit.yaw = 0 } }
+    /// Moves without starting over when the same clip is already on.
+    func move(_ c: AnimClip) { if clip == nil { play(c) } }
     func play(_ c: AnimClip) { clip = c; time = 0; playing = true; measure() }
     /// Clips can start anywhere and travel: keep the hips where the camera looks.
     private var hip = 0, home = SIMD3<Float>(), middle = SIMD3<Float>(), travels = (x: false, y: false, z: false)

@@ -41,6 +41,12 @@ struct Pivot<T: Hashable>: View {
         } }
     }
 }
+/// The page names, which slide along when they don't all fit, as on a Windows Phone.
+struct Wide<T: Hashable>: View { let pick: T, items: [(T, String)]; @Binding var choose: T
+    var body: some View { ScrollViewReader { r in ScrollView(.horizontal) { HStack(spacing: 40) { ForEach(items, id: \.0) { v, t in
+        Button { choose = v } label: { Text(t).font(.system(size: 42, weight: .thin)).foregroundStyle(pick == v ? .white : Metro.dim.opacity(0.75)).fixedSize() }.buttonStyle(Press()).accessibilityAddTraits(pick == v ? .isSelected : []).id(v)
+    } }.padding(.horizontal, 28) }.scrollIndicators(.never).onChange(of: pick, initial: true) { withAnimation(.timingCurve(0.1, 0.9, 0.2, 1, duration: 0.45)) { r.scrollTo(pick, anchor: .center) } } } }
+}
 /// Pages and lists slide in a little way and fade up, the title first and the rest just after, as on a Windows Phone.
 struct Arrive: ViewModifier {
     var from: CGFloat = 70, after = 0.0
@@ -74,3 +80,48 @@ struct Row: View { let title: String, detail: String; var icon: String?; var col
         if let icon { Image(systemName: icon).font(.system(size: 13)).frame(width: 30, height: 30).foregroundStyle(.white).background(color) }
         VStack(alignment: .leading, spacing: 1) { Text(title).font(.plain(15)).lineLimit(1).truncationMode(spoken ? .tail : .middle); if !detail.isEmpty { Text(detail).font(.plain(11)).foregroundStyle(on ? .white.opacity(0.85) : Metro.dim).lineLimit(1) } }; Spacer(minLength: 0)
     }.foregroundStyle(.white).padding(.horizontal, 10).frame(height: 44).background(on ? Metro.accent : over ? Metro.faint : .clear) }.buttonStyle(Press()).onHover { over = $0 } } }
+/// A list with what was picked next to it. Where there is no room for both, as on an iPhone, the picked one covers the list.
+struct Split<L: View, D: View>: View {
+    let open: Bool, close: () -> Void; @ViewBuilder let list: () -> L; @ViewBuilder let detail: () -> D
+    #if os(macOS)
+    static var edge: CGFloat { 34 }; static var panelTop: CGFloat { 38 }
+    var body: some View { HStack(spacing: 0) { list().frame(width: 300).padding(.leading, 28).padding(.bottom, 14); detail() } }
+    #else
+    static var edge: CGFloat { 20 }; static var panelTop: CGFloat { 20 }
+    @Environment(\.horizontalSizeClass) private var size
+    var body: some View {
+        if size == .regular { HStack(spacing: 0) { list().frame(width: 300).padding(.leading, 28).padding(.bottom, 14); detail() } }
+        else if open { VStack(alignment: .leading, spacing: 8) { Round(icon: "arrow.left", help: "back to the list", action: close).padding(.leading, 20); detail() } }
+        else { list().padding(.horizontal, 20) }
+    }
+    #endif
+}
+/// Buttons with a 3D view next to them, or under it on an iPhone held upright.
+struct Beside<L: View, D: View>: View {
+    @ViewBuilder let side: () -> L; @ViewBuilder let view: () -> D
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var wide; @Environment(\.verticalSizeClass) private var tall
+    #endif
+    var body: some View {
+        #if os(iOS)
+        if wide == .compact, tall != .compact { VStack(spacing: 12) { view().frame(maxHeight: .infinity); side().frame(maxHeight: 330) }.padding(.horizontal, 20).padding(.bottom, 8) } else { across }
+        #else
+        across
+        #endif
+    }
+    private var across: some View { HStack(spacing: 0) { side().frame(width: 300).padding(.leading, 28).padding(.bottom, 14); view().padding(.horizontal, 28).padding(.bottom, 14) } }
+}
+/// Readable names for the game's model names.
+enum People {
+    static let known = ["player": "niko", "cs_philb": "phil bell", "cs_rayb": "ray boccino", "cs_jimmyp": "jimmy pegorino"]
+    static func name(_ m: String, _ e: Episode) -> String {
+        let n = m.lowercased(); if n == "player" { return e == .iv ? "niko" : e == .tlad ? "johnny" : "luis" }
+        if let k = known[n] { return k }
+        for p in ["ig_", "cs_", "csb_"] where n.hasPrefix(p) { return n.dropFirst(p.count).replacingOccurrences(of: "_", with: " ") }
+        return n.replacingOccurrences(of: "_", with: " ")
+    }
+}
+/// The row of sliding dots.
+struct Loading: View { let text: String; @State private var go = false
+    var body: some View { VStack(spacing: 22) { ZStack { ForEach(0..<5) { i in Rectangle().fill(.white).frame(width: 6, height: 6).offset(x: go ? 160 : -160).opacity(go ? 0.2 : 1).animation(.timingCurve(0.1, 0.8, 0.9, 0.2, duration: 2).repeatForever(autoreverses: false).delay(Double(i) * 0.16), value: go) } }.frame(width: 340, height: 6)
+        Text(text).font(.light(20)).foregroundStyle(.white) }.frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { go = true } } }

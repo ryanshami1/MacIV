@@ -15,6 +15,8 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
 - **make your own cutscenes** and save them as video
 - **look through the missions** of all three stories, watch their cutscenes and visit where they happen
 - **play a mission or cutscene in the real game**, and **build your own missions**, with Liberty Pro Max (see [Playing in the game](#playing-in-the-game))
+- **tune cars, dress the player and listen to the radio** (see [Cars, wardrobe and radio](#cars-wardrobe-and-radio))
+- **find your car again**: the last one you drove stays on the game's map
 - **browse every archive** (IMG and RPF) and search all the files
 - **preview** models, textures, animations, sound banks, music and speech, text tables and data files
 - **install mods** from folders, `.zip`, `.rar`, `.7z` and OpenIV `.oiv` packages, with an undo for everything (see [Mod support](#mod-support))
@@ -36,7 +38,7 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
 
 MacIV only reads the game until you turn on edit mode.
 
-**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [Updates](#updates) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
+**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Cars, wardrobe and radio](#cars-wardrobe-and-radio) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [Updates](#updates) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
 
 ## Requirements
 
@@ -154,6 +156,15 @@ The whole city, lit the way GTA IV lights it. At night the streets glow from its
 
 Scenes save by themselves in `~/Library/Application Support/MacIV/Scenes`. Your sandbox is put aside meanwhile and comes back when you press *done*. Nothing here changes the game's or Garry's Mod's files.
 
+## Cars, wardrobe and radio
+
+- **Cars:** pick a car and set its top speed, power, brakes, grip, weight, steering, springs and ride height, or use a ready-made tuning. *Test drive* puts you in it in the real game (cars of the main game only). *Use all tuned cars in Liberty Pro Max* makes them drive like that in your own game too.
+- **Track my car:** the last car you drove stays on the game's map while you walk. It is on in every game opened from MacIV; the second box adds it to Liberty Pro Max itself (the main story only).
+- **Wardrobe:** dress Niko, Johnny or Luis in the clothes from the game. They wear them in the sandbox, in your own scenes and when you play the sandbox in the game.
+- **Radio:** choose a station from your own game and keep listening on every page. It pauses when a cutscene or the game starts.
+
+Your game's files stay as they are.
+
 ## Playing in the game
 
 MacIV can open Liberty Pro Max right at a mission. It plays full screen, with its own separate saves, so yours stay as they are. The game folder isn't changed: MacIV makes one changed copy of the game's scripts in `~/Library/Application Support/MacIV/Play`.
@@ -168,6 +179,8 @@ MacIV can open Liberty Pro Max right at a mission. It plays full screen, with it
 
 Quit Liberty Pro Max before you start another one.
 
+There is also something in the sandbox that isn't in this list. Garry would know the word.
+
 ### Making a mission
 
 1. In the sandbox, choose *missions* and *new mission*.
@@ -177,6 +190,29 @@ Quit Liberty Pro Max before you start another one.
 5. Press *play*. *Share* saves a small `.macivmission` file with no game files in it, which others can open with *open file*.
 
 Time, weather, the player's weapon and the reward come along too. Missions save by themselves in `~/Library/Application Support/MacIV/Missions`.
+
+## i4 for MacIV
+
+i4 is MacIV for iPhone and iPad: each story as one long film that goes on where you stopped, a feed of cutscenes to swipe through, the cutscene list, the sandbox, Niko's wardrobe and the radio, made for touch. It has no game files of its own, so **you need MacIV on your Mac**. i4 gets the files from there over your Wi-Fi.
+
+1. In MacIV, open the page **i4** and press *turn on*. It shows a code.
+2. Open i4 on the same Wi-Fi, pick your Mac and type the code.
+
+**While you play:** keep MacIV open with i4 turned on and play GTA IV in Liberty Pro Max. i4's page *companion* is then a second screen: a live map with you on it, your way so far, where you left your car and a marker of your own, and your money, story progress and stats from your newest save. Games started from MacIV also show the song in the car.
+
+**Without your Mac:** everything you open stays on the device. On i4's page *offline* you can keep a whole story, the city, the radio or the voices for a trip, and a cutscene's own page has a button for just that one. *Offline mode* then uses only what is on the device. The city and GTA IV's cutscenes take about 8 GB.
+
+To put i4 on your device, open MacIV's **i4** page, connect your iPhone or iPad with a cable, pick it and press **install**. It needs Xcode, with your Apple account signed in under Settings, Accounts, and Developer Mode on the device. `./i4/install.sh` in Terminal does the same, and so does opening `i4/i4.xcodeproj` in Xcode, choosing your own team under *Signing & Capabilities* and pressing run. It needs iOS 17. With a free Apple account you may have to do that again every 7 days, and only three apps installed this way fit on a device at once.
+
+**Optional: play the real game on your iPhone.** i4 shows the cutscenes and the city, not the missions. If you want to play the story too, [Liberty Pro Max](https://github.com/Awis13/liberty-pro-max) can go on the phone next to i4. i4 works the same without it. Tick **also install Liberty Pro Max** on the same page, or run this in Terminal:
+
+```bash
+./i4/liberty-pro-max/install.sh "/path/to/Grand Theft Auto IV"
+```
+
+It builds the iPhone app from Liberty Pro Max's own source and your own `GTAIV.exe` (1.0.8.0), and copies your game to the phone, about 22 GB with both episodes. It needs the Liberty Pro Max Builder app and Xcode on your Mac, 22 GB free there, the iPhone on a cable, and these tools from [Homebrew](https://brew.sh): `brew install cmake ninja pkgconf nasm llvm`. Liberty Pro Max's guide asks for a paid Apple account; with the two small changes in that folder it also starts with a free one on an iPhone 17e. Other iPhones haven't been tried. This is experimental, and it takes one of the three places a free account has. The two `.patch` files change Liberty Pro Max's code and are under its licence, GPL-3.0.
+
+The connection is encrypted and only works with the code, and i4 can't change anything on the Mac.
 
 ## Mod support
 
@@ -240,6 +276,7 @@ Run these as `.build/release/MacIV <check>`. Folders must already exist.
 | `--mods <copy of the game> <folder>` | tries every kind of change on a copy, compares the results byte by byte, and refuses to touch the real install |
 | `--updates` | compares version numbers and asks GitHub once |
 | `--clip <folder>` | saves clips and photos, then opens the files to see what is in them |
+| `--extras <folder>` | checks car tuning, clothes, radio and the car tracker, and takes pictures of the clothes |
 | `--sandbox <folder>` | places, moves and undoes things as the page does, and takes a photo |
 | `--crowd <folder>` | watches traffic and people in four neighbourhoods |
 | `--film <folder>` | makes, plays, saves and exports a small scene, and checks car paths and posing |

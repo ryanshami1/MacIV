@@ -57,6 +57,8 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     @Published var effects = true { didSet { keep() } }
     @Published var episode = Episode.iv { didSet { if episode != oldValue { batches = []; lamps = nil; ground = nil; status = "loading the city"; loadedAt = nil; started = false; keep() } } }
     var onExit: (() -> Void)?
+    /// Called when someone types the secret word: g, m, o, d.
+    var onSecret: (() -> Void)?; private var typed: [UInt16] = []
 
     private(set) var camera = FreeCamera(), ground: Ground?
     private(set) var crowd: Crowd!
@@ -81,14 +83,19 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     let spots: [Spot]; private let zones: [(SIMD4<Float>, String, String)]
     private static let radius: Float = 240, far: Float = 2600
 
-    init(_ a: Assets, at start: (SIMD3<Float>, Float, Float)? = nil, saves: Bool = true) {
-        assets = a; saving = false; savesFilms = saves; defer { crowd = Crowd(self, a); crowd.alive = alive }; let lib = a.lib, root = lib.root
-        // The game's own zone list gives every neighbourhood a box and a name.
-        var z: [(SIMD4<Float>, String, String)] = []; let areas = ["broker and dukes", "bohan", "algonquin", "alderney"]
+    /// The game's own zone list gives every neighbourhood a box and a name.
+    nonisolated static func neighbourhoods(_ lib: GameLibrary) -> [(SIMD4<Float>, String, String)] {
+        var z: [(SIMD4<Float>, String, String)] = []; let root = lib.root, areas = ["broker and dukes", "bohan", "algonquin", "alderney"]
         for l in (try? String(contentsOf: root.appendingPathComponent("common/data/info.zon"), encoding: .isoLatin1))?.split(whereSeparator: \.isNewline) ?? [] {
             let w = l.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }; guard w.count >= 10 else { continue }; let n = (2...7).compactMap { Float(w[$0]) }; guard n.count == 6, let t = lib.words(w[9]) else { continue }
             let cx = (n[0] + n[3]) / 2, cy = (n[1] + n[4]) / 2, k = cx < -880 ? 3 : cx < 330 && cy < 1330 ? 2 : cy > 1330 ? 1 : 0; z.append((.init(n[0], n[1], n[3], n[4]), t, areas[k]))
         }
+        return z
+    }
+    nonisolated static func near(_ z: [(SIMD4<Float>, String, String)], _ x: Float, _ y: Float) -> String { z.filter { x > $0.0.x && y > $0.0.y && x < $0.0.z && y < $0.0.w }.min { ($0.0.z - $0.0.x) * ($0.0.w - $0.0.y) < ($1.0.z - $1.0.x) * ($1.0.w - $1.0.y) }?.1 ?? "liberty city" }
+    init(_ a: Assets, at start: (SIMD3<Float>, Float, Float)? = nil, saves: Bool = true) {
+        assets = a; saving = false; savesFilms = saves; defer { crowd = Crowd(self, a); crowd.alive = alive }; let lib = a.lib, root = lib.root
+        let z = Self.neighbourhoods(lib)
         zones = z; var best: [String: (Float, Spot)] = [:]
         for (b, t, area) in z { let size = (b.z - b.x) * (b.w - b.y); if size > best[t]?.0 ?? 0 { best[t] = (size, Spot(id: t, title: t, area: area, x: (b.x + b.z) / 2, y: (b.y + b.w) / 2)) } }
         spots = best.values.map(\.1).sorted { ($0.area, $0.title) < ($1.area, $1.title) }
@@ -140,7 +147,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         switch t.kind {
         case .object: return a.world(t.from).object(t.model).map { a.mapModel($0, t.from) } ?? GPUModel()
         case .car: return a.model(t.model, t.from, paint: t.paint, level: far ? 1 : 0)
-        case .person: let n = t.look; return a.model(t.model, t.from, variation: n == 0 ? [] : [(0, n % 2, n / 2 % 3), (1, n / 3 % 3, n / 5 % 3), (2, n / 7 % 3, n / 11 % 3)], level: far ? 1 : 0)
+        case .person: if t.model.lowercased() == "player" { return a.model(t.model, t.from, variation: Outfit.pieces(t.from), level: far ? 1 : 0) }; let n = t.look; return a.model(t.model, t.from, variation: n == 0 ? [] : [(0, n % 2, n / 2 % 3), (1, n / 3 % 3, n / 5 % 3), (2, n / 7 % 3, n / 11 % 3)], level: far ? 1 : 0)
         }
     }
     nonisolated static func foot(_ g: GPUModel, _ kind: Thing.Kind) -> Float {
@@ -230,7 +237,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     func drag(_ dx: Float, _ dy: Float, pan: Bool) { if reel.playing { play() }; through = false; camera.look(dx, dy) }
     func scroll(_ d: Float) { if posing, joint != nil { twist(d * 0.012) } else if walking { camera.fov = max(20, min(75, camera.fov - d * 0.1)) } else { camera.pace = max(2, min(160, camera.pace * exp(d * 0.01))) } }
     func key(_ k: UInt16, down: Bool, shift: Bool) -> Bool {
-        camera.fast = shift
+        camera.fast = shift; if down, !photo.on, film == nil, quest == nil { typed = Array((typed + [k]).suffix(4)); if typed == [5, 46, 31, 2] { typed = []; camera.keys = []; walking.toggle(); onSecret?(); return true } }
         if FreeCamera.codes.contains(k) { if down { if reel.playing { play() }; through = false; camera.keys.insert(k) } else { camera.keys.remove(k) }; return true }
         if photo.on || k == 35 && film == nil && quest == nil { if down { if !photo.on { openPhoto() } else if k == 53 || k == 35 { photo.on = false } else if k == 4 { photo.bare.toggle() } }; return true }
         let known: Set<UInt16> = [49, 123, 124, 125, 126, 51, 117, 53, 5, 15]; guard known.contains(k) else { return false }; guard down else { return true }; if k == 49, film != nil { play(); return true }; if k == 51 || k == 117, mark != nil { removeMark(); return true }; if k == 5, film != nil { return true }
@@ -284,7 +291,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         camera.eye.x = max(-3200, min(3600, camera.eye.x)); camera.eye.y = max(-2800, min(3400, camera.eye.y)); camera.eye.z = max(-60, min(900, camera.eye.z)); stream()
         if flowing { now = (now + dt / 60 * 2).truncatingRemainder(dividingBy: 24); if abs(now - hour) > 0.0167 { ticking = true; hour = now; ticking = false } }
         tick += dt; if tick > 0.5 { tick = 0; let e = camera.eye
-            let near = zones.filter { e.x > $0.0.x && e.y > $0.0.y && e.x < $0.0.z && e.y < $0.0.w }.min { ($0.0.z - $0.0.x) * ($0.0.w - $0.0.y) < ($1.0.z - $1.0.x) * ($1.0.w - $1.0.y) }?.1 ?? "liberty city"; if near != place { place = near }
+            let near = Self.near(zones, e.x, e.y); if near != place { place = near }
             var wetNear = false, sea: Float?; for i in stride(from: 0, to: wet.count - 5, by: 6) where abs(wet[i].z) < 1 { let a = wet[i], b = wet[i + 5]; let dx = max(0, min(a.x, b.x) - e.x, e.x - max(a.x, b.x)), dy = max(0, min(a.y, b.y) - e.y, e.y - max(a.y, b.y)); if max(dx, dy) < 450 { wetNear = true; sea = min(sea ?? 1e9, simd_length(SIMD2(dx, dy))) } }; nearWater = wetNear; toSea = sea }
         guard let table = cycles[episode] ?? cycles[.iv], status == nil || !batches.isEmpty else { return nil }
         let h = Float(now), look = CityLook(light: table.at(h, weather), sun: TimeCycle.sun(h), night: TimeCycle.night(h), time: h * 60, weather: weather, camera: camera.view, lamps: lamps, water: water, shadows: effects, reflections: effects, nearWater: nearWater, drift: Float(clock), beams: TimeCycle.night(h) > 0.02 ? crowd.beams() : [], distant: distant, traffic: crowd.alive)

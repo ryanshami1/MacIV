@@ -3,6 +3,8 @@ build/
 .swiftpm/
 .DS_Store
 *.xcodeproj
+!i4/i4.xcodeproj
+xcuserdata/
 
 # never commit game files or keys
 *.img

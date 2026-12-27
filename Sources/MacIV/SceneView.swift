@@ -19,6 +19,7 @@ struct SceneFrame { var frame: FrameU, lights: [LightU] = [], items: [SceneItem]
 }
 extension SceneSource { func click(_ x: Float, _ y: Float) {}; func grab(_ x: Float, _ y: Float) -> Bool { false }; func carry(_ x: Float, _ y: Float) {}; func letGo() {}; func undoLast() {} }
 
+#if os(macOS)
 struct SceneView: NSViewRepresentable {
     let source: SceneSource; var clear = (0.07, 0.07, 0.08)
     func makeNSView(context: Context) -> SceneMTKView { let v = SceneMTKView(); v.source = source; apply(v); return v }
@@ -26,12 +27,25 @@ struct SceneView: NSViewRepresentable {
     private func apply(_ v: SceneMTKView) { v.clearColor = .init(red: clear.0, green: clear.1, blue: clear.2, alpha: 1) }
 }
 
+#else
+/// One finger looks or drags, two fingers slide the view, pinching goes nearer, and a tap points.
+struct SceneView: UIViewRepresentable {
+    let source: SceneSource; var clear = (0.07, 0.07, 0.08), tapped: (() -> Void)?
+    func makeUIView(context: Context) -> SceneMTKView { let v = SceneMTKView(); v.source = source; apply(v); return v }
+    func updateUIView(_ v: SceneMTKView, context: Context) { v.source = source; apply(v) }
+    private func apply(_ v: SceneMTKView) { v.tapped = tapped; v.clearColor = .init(red: clear.0, green: clear.1, blue: clear.2, alpha: 1) }
+}
+#endif
+
 final class SceneMTKView: MTKView, MTKViewDelegate {
     weak var source: SceneSource?
     private var last = CACurrentMediaTime()
     init() {
         super.init(frame: .zero, device: Renderer.shared.device)
         colorPixelFormat = Renderer.colorFormat; depthStencilPixelFormat = .depth32Float; clearDepth = 0; sampleCount = Renderer.samples; preferredFramesPerSecond = 60; delegate = self
+        #if os(iOS)
+        feel()
+        #endif
     }
     required init(coder: NSCoder) { fatalError() }
     func mtkView(_ v: MTKView, drawableSizeWillChange s: CGSize) {}
@@ -43,6 +57,7 @@ final class SceneMTKView: MTKView, MTKViewDelegate {
         guard              let p = currentRenderPassDescriptor, let d = currentDrawable, let cb = Renderer.shared.queue.makeCommandBuffer(), let e = cb.makeRenderCommandEncoder(descriptor: p) else { return }
         Renderer.shared.draw(e, frame: f.frame, lights: f.lights, items: f.items, batches: f.batches); e.endEncoding(); cb.present(d); cb.commit()
     }
+    #if os(macOS)
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self) } }
@@ -57,6 +72,21 @@ final class SceneMTKView: MTKView, MTKViewDelegate {
     override func magnify(with e: NSEvent) { source?.scroll(Float(e.magnification) * 200) }
     override func keyDown(with e: NSEvent) { if e.modifierFlags.contains(.command) || source?.key(e.keyCode, down: true, shift: e.modifierFlags.contains(.shift)) != true { super.keyDown(with: e) } }
     override func keyUp(with e: NSEvent) { _ = source?.key(e.keyCode, down: false, shift: e.modifierFlags.contains(.shift)) }
+    #else
+    var tapped: (() -> Void)?; private var held = false
+    private func spot(_ g: UIGestureRecognizer) -> (Float, Float) { let p = g.location(in: self); return (Float(p.x / max(1, bounds.width)), Float(p.y / max(1, bounds.height))) }
+    private func feel() {
+        isMultipleTouchEnabled = true; let one = UIPanGestureRecognizer(target: self, action: #selector(drag)), two = UIPanGestureRecognizer(target: self, action: #selector(slide)); one.maximumNumberOfTouches = 1; two.minimumNumberOfTouches = 2; two.maximumNumberOfTouches = 2
+        for g in [one, two, UIPinchGestureRecognizer(target: self, action: #selector(pinch)), UITapGestureRecognizer(target: self, action: #selector(tap))] { addGestureRecognizer(g) }
+    }
+    @objc private func drag(_ g: UIPanGestureRecognizer) {
+        let d = g.translation(in: self), p = spot(g); if g.state == .began { let x = Float((g.location(in: self).x - d.x) / max(1, bounds.width)), y = Float((g.location(in: self).y - d.y) / max(1, bounds.height)); held = source?.grab(x, y) ?? false }
+        if held { if g.state == .changed { source?.carry(p.0, p.1) } else if g.state == .ended || g.state == .cancelled { source?.letGo(); held = false } } else { source?.drag(Float(d.x), Float(d.y), pan: false) }; g.setTranslation(.zero, in: self)
+    }
+    @objc private func slide(_ g: UIPanGestureRecognizer) { let d = g.translation(in: self); source?.drag(Float(d.x), Float(d.y), pan: true); g.setTranslation(.zero, in: self) }
+    @objc private func pinch(_ g: UIPinchGestureRecognizer) { source?.scroll(Float(g.scale - 1) * 200); g.scale = 1 }
+    @objc private func tap(_ g: UITapGestureRecognizer) { let p = spot(g); source?.click(p.0, p.1); tapped?() }
+    #endif
 }
 
 /// Fly-through camera: drag to look, WASD to move, Q/E down/up, shift for fast.

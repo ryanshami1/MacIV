@@ -1,4 +1,7 @@
 import Foundation
+
+// The game has over 300 archives, and an app opened from the Finder may only have 256 files open. Without this the rest can't be read, and even Apple's sound code fails.
+do { var r = rlimit(); if getrlimit(RLIMIT_NOFILE, &r) == 0, r.rlim_cur < 8192 { r.rlim_cur = min(r.rlim_max, 8192); setrlimit(RLIMIT_NOFILE, &r) } }
 let args = CommandLine.arguments
 if args.count > 1, args[1] == "--survey" { Survey.run(args.dropFirst(2).map { $0 }) }
 if args.count > 1, args[1] == "--snapshot" { Snapshot.run(args.dropFirst(2).map { $0 }) }
@@ -43,8 +46,12 @@ if args.count > 2, args[1] == "--names", let root = GameLibrary.guesses().compac
 if args.count > 2, args[1] == "--props" { Audit.props(args[2]) }
 if args.count > 1, args[1] == "--cast" { Audit.cast() }
 if args.count > 3, args[1] == "--mods" { ModCheck.run(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])) }
+if args.count > 2, args[1] == "--extras" { let o = args[2]; Task { @MainActor in await CityCheck.extras(URL(fileURLWithPath: o)); exit(0) }; RunLoop.main.run() }
+if args.count > 1, args[1] == "--installer" { Task { @MainActor in await Installer.check(); exit(0) }; RunLoop.main.run() }
 if args.count > 1, args[1] == "--updates" { Task { await Updates.check(); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--pink" { ModCheck.pink(URL(fileURLWithPath: args[2])) }
+if args.count > 4, args[1] == "--raw", let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) { for n in args.dropFirst(4) { try? lib.archive(args[3])[n]?.load().write(to: URL(fileURLWithPath: args[2]).appendingPathComponent(n)) }; exit(0) }
+if args.count > 2, args[1] == "--garry" { CityCheck.garry(URL(fileURLWithPath: args[2])) }
 if args.count > 1, args[1] == "--city" { CityCheck.run(args.dropFirst(2).map { $0 }) }
 if args.count > 1, args[1] == "--lamps" { CityCheck.lamps(args.dropFirst(2).map { $0 }) }
 if args.count > 1, args[1] == "--part" { CityCheck.part(args.dropFirst(2).map { $0 }) }
@@ -60,5 +67,8 @@ if args.count > 3, args[1] == "--faces" { let l = Array(args.dropFirst(2)); Task
 if args.count > 2, args[1] == "--clip" { let o = args[2]; Task { @MainActor in await CityCheck.clip(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--film" { let o = args[2]; Task { @MainActor in await CityCheck.film(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--crowd" { let o = args[2]; Task { @MainActor in await CityCheck.crowd(o); exit(0) }; RunLoop.main.run() }
+// `--serve <code>` shares the game with i4 without a window, until it is stopped.
+if args.count > 2, args[1] == "--serve", let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) { MainActor.assumeIsolated { let s = Share(code: Wire.clean(args[2])); var was = ""; s.start(lib)
+    Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { let now = "\(s.phase), port \(s.port ?? 0), \(s.guests) connected"; if now != was { was = now; print(now); fflush(stdout) } } } }; RunLoop.main.run() }
 // Only the real app opens a window; the bare command never does, whatever it is asked.
 if Bundle.main.bundleIdentifier != nil { MacIVApp.main() }

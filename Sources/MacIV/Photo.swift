@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -19,8 +18,8 @@ import UniformTypeIdentifiers
     /// Focuses on whatever is under a point.
     func look(_ x: Float, _ y: Float) { Lens.shared.probe = (x, y, { [weak self] m in Task { @MainActor in guard let self, m.isFinite else { return }; self.focus.at = min(200, m); if self.focus.blur == 0 { self.focus.blur = 0.4 } } }) }
     func save() {
-        let p = NSSavePanel(); p.allowedContentTypes = [.png]; p.nameFieldStringValue = Exporter.safe(name()) + ".png"; guard p.runModal() == .OK, let u = p.url else { return }
-        do { try write(u); say("saved \(u.lastPathComponent)") } catch { say(error.localizedDescription) }
+        guard let u = Keep.place(Exporter.safe(name()) + ".png", .png) else { return }
+        do { try write(u); say("saved \(u.lastPathComponent)"); Keep.done(u) } catch { say(error.localizedDescription) }
     }
     func write(_ u: URL) throws {
         try guardFolder?(u); guard let i = take?(wide) else { throw ViewerError("The picture couldn't be drawn.") }

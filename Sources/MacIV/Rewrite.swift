@@ -1,7 +1,5 @@
 import Foundation
 
-/// One change to an archive: new contents for a file, or nil to take it out.
-struct ArchiveOp { let name: String, data: Data? }
 
 /// Writes changes into an IMG or RPF archive. Only ever pointed at a temporary copy; `Workshop` swaps that copy in once it checks out.
 enum Rewriter {

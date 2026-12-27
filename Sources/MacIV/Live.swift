@@ -1,0 +1,78 @@
+import Foundation
+#if os(macOS)
+import AppKit
+#endif
+
+/// What the running game tells about the player, and the numbers from the newest saved game. MacIV reads it on the Mac; i4 shows it.
+struct Live: Codable, Equatable {
+    struct Stat: Codable, Equatable, Identifiable { let id: Int, name: String, value: Double }
+    struct Save: Codable, Equatable { let title: String, date: Date, stats: [Stat]; func value(_ id: Int) -> Double? { stats.first { $0.id == id }?.value } }
+    /// Whether the game is open right now. If not, the place is where the player was last.
+    var playing = false
+    var x = 0.0, y = 0.0, z = 0.0, heading = 0.0
+    var car = false, inside = false, place = "", clock = "", song = "", artist = ""
+    /// Where the player last got out of a car.
+    var parked: [Double]?
+    /// The way so far: x and y, one after the other.
+    var trail: [Double] = []
+    /// How often a new line came, to move smoothly in between.
+    var every = 5.0, count = 0
+    var known: Bool { count > 0 }
+    var save: Save?
+
+    /// Reads the lines Liberty Pro Max writes to its log while someone plays.
+    mutating func read(_ log: String) {
+        var way: [(Double, Double)] = [], was = false, tune: (String, String)?
+        for l in log.split(whereSeparator: \.isNewline) {
+            if let r = l.range(of: "gtaiv: play: at ") {
+                let p = l[r.upperBound...].components(separatedBy: ", "); guard p.count >= 3, let h = p[0].range(of: " heading ") else { continue }; let c = p[0][..<h.lowerBound].split(separator: ",").compactMap { Double($0) }; guard c.count == 3, let d = Double(p[0][h.upperBound...]) else { continue }
+                (x, y, z, heading) = (c[0], c[1], c[2], d); car = p[1] == "in a car"; clock = p[2]; inside = p.count > 3 && p[3] != "interior 0"; count += 1; if was, !car, let q = way.last { parked = [q.0, q.1] } else if car { parked = nil }; was = car; if !car { tune = nil }; way.append((x, y))
+            } else if let r = l.range(of: "gtaiv: bench: player at ") {
+                let p = l[r.upperBound...].components(separatedBy: " heading "); guard p.count == 2 else { continue }; let c = p[0].split(separator: ",").compactMap { Double($0) }; guard c.count == 3, let d = Double(p[1]) else { continue }; (x, y, z, heading) = (c[0], c[1], c[2], d); count += 1; way.append((x, y))
+            } else if let r = l.range(of: "now playing: track "), let a = l[r.upperBound...].firstIndex(of: "\"") { tune = Self.song(String(l[l.index(after: a)...].prefix { $0 != "\"" })) }
+        }
+        (song, artist) = tune.map { ($0.1, $0.0) } ?? ("", ""); var kept: [(Double, Double)] = []; for p in way.suffix(600) where kept.last.map({ hypot($0.0 - p.0, $0.1 - p.1) > 6 }) ?? true { if let q = kept.last, hypot(q.0 - p.0, q.1 - p.1) > 500 { kept = [] }; kept.append(p) }; trail = kept.suffix(150).flatMap { [$0.0, $0.1] }
+    }
+    /// Artist and song from what ZiT says, "ZiT! Spotted ARTIST: Song". The game spells ZiT in two ways.
+    static func song(_ v: String) -> (String, String)? {
+        guard v.lowercased().hasPrefix("zit! spotted "), let i = v.range(of: ": ") else { return nil }; let who = v[v.index(v.startIndex, offsetBy: 13)..<i.lowerBound].trimmingCharacters(in: .whitespaces); return (who.lowercased(), v[i.upperBound...].trimmingCharacters(in: .whitespaces).lowercased())
+    }
+
+    /// The numbers from a saved game. They stand in its 14th part, in the order of the game's own list, which starts after 20 others.
+    static func save(_ d: Data, _ names: [Int: String], _ date: Date) -> Save? {
+        let b = Blob(d); guard d.count > 0x200 else { return nil }; var at = 0x110, part = 0; while part < 13 { guard at + 9 < d.count, d[d.startIndex + at] == 66, d[d.startIndex + at + 1] == 76, case let n = b.int(at + 5), n >= 9 else { return nil }; at += n; part += 1 }
+        guard at + 9 < d.count, d[d.startIndex + at] == 66, b.int(at + 5) >= 9 + 2100, at + 9 + 2100 <= d.count else { return nil }; let from = at + 9 + 80
+        let title = String(decoding: stride(from: 0x14 - 4, to: 0x110, by: 2).map { UInt16(d[d.startIndex + $0]) | UInt16(d[d.startIndex + $0 + 1]) << 8 }.prefix { $0 != 0 }, as: UTF16.self)
+        let stats = names.keys.sorted().compactMap { i -> Stat? in guard i < 500 else { return nil }; let raw = b.u32(from + 4 * i), v = i < 200 ? Double(Float(bitPattern: raw)) : Double(Int32(bitPattern: raw)); return v.isFinite && abs(v) < 1e10 ? Stat(id: i, name: names[i]!, value: v) : nil }
+        guard let p = stats.first(where: { $0.id == 0 })?.value, (0...100).contains(p) else { return nil }; return Save(title: title, date: date, stats: stats)
+    }
+}
+
+#if os(macOS)
+/// Keeps an eye on the game that is running on this Mac. It only reads.
+final class LiveReader: @unchecked Sendable {
+    private let lock = NSLock(), lib: GameLibrary, zones: [(SIMD4<Float>, String, String)], root: URL; private var last = Live(), looked = Date.distantPast, names: [Int: String]?, save: (URL, Date, Live.Save?)?, spot = "", seen = Date.distantPast, steps: [Double] = []
+    init(_ l: GameLibrary) { lib = l; root = l.root; zones = SandboxStage.neighbourhoods(l) }
+    private static let play = Play.home.appendingPathComponent("gtaiv.log")
+    /// The log of a game started from MacIV, and that of Liberty Pro Max's own launcher.
+    private static var logs: [URL] { if let a = CommandLine.arguments.firstIndex(of: "--live-log"), a + 1 < CommandLine.arguments.count { return [URL(fileURLWithPath: CommandLine.arguments[a + 1])] }; return [play, FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/gtaiv.log")] }
+    private static func date(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
+    func now() -> Live {
+        lock.lock(); defer { lock.unlock() }; let t = Date(); guard t.timeIntervalSince(looked) > 0.4 else { return last }; looked = t; var l = Live()
+        if let (u, d) = Self.logs.compactMap({ u in Self.date(u).map { (u, $0) } }).max(by: { $0.1 < $1.1 }), let f = try? FileHandle(forReadingFrom: u) {
+            defer { try? f.close() }; let n = (try? f.seekToEnd()) ?? 0; try? f.seek(toOffset: n > 300_000 ? n - 300_000 : 0); l.read(String(decoding: (try? f.readToEnd()) ?? Data(), as: UTF8.self))
+            let now = "\(u.path) \(l.x) \(l.y) \(l.heading) \(l.clock)"; if now != spot { if spot.isEmpty { seen = d } else { let gap = t.timeIntervalSince(seen); if gap < 12 { steps = (steps + [gap]).suffix(6) }; seen = t }; spot = now }
+            l.every = steps.isEmpty ? 5 : max(1, steps.reduce(0, +) / Double(steps.count)); let test = CommandLine.arguments.contains("--live-log"); l.playing = l.known && t.timeIntervalSince(seen) < 20 && (test || !NSRunningApplication.runningApplications(withBundleIdentifier: Play.id).isEmpty)
+        }
+        if l.known { l.place = SandboxStage.near(zones, Float(l.x), Float(l.y)).lowercased() }; l.save = saved(); last = l; return l
+    }
+    private func saved() -> Live.Save? {
+        if names == nil { var n: [Int: String] = [:]; if let g = GameText(root.appendingPathComponent("common/text/american.gxt")) { let m = g.lines("MAIN"); for i in 0..<510 { if let v = m[joaat("stats_\(i)")] { n[i] = v } } }; names = n }
+        let f = FileManager.default, way = "gtaiv/drive_c/Documents and Settings/Player/Local Settings/Application Data/Rockstar Games/GTA IV/savegames"; var best: (URL, Date)?
+        for h in [f.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], Play.home] { for u in (f.enumerator(at: h.appendingPathComponent(way), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []) where u.lastPathComponent.uppercased().hasPrefix("SGTA4") { if let d = Self.date(u), d > best?.1 ?? .distantPast { best = (u, d) } } }
+        guard let (u, d) = best else { return nil }; if let s = save, s.0 == u, s.1 == d { return s.2 }; let v = (try? Data(contentsOf: u)).flatMap { Live.save($0, names ?? [:], d) }; save = (u, d, v); return v
+    }
+    /// What a game started from MacIV needs so that it can be followed here: its log in a place of its own, and more often where the player is. The song costs a line of text in the game, so only when i4 is in use.
+    static func settings(_ i4: Bool) -> [String: String] { ["GTAIV_LOG": play.path].merging(i4 ? ["GTAIV_BENCH": "log", "GTAIV_NOW_PLAYING": "1", "GTAIV_NOW_PLAYING_LOG": "1"] : [:]) { $1 } }
+}
+#endif

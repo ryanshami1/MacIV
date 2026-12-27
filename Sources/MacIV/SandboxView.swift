@@ -2,10 +2,11 @@ import MetalKit
 import SwiftUI
 
 /// Shows either the whole sandbox or, in photo mode, nothing but the picture.
-private struct SandboxShell<V: View>: View {
+struct SandboxShell<V: View>: View {
     @ObservedObject var photo: PhotoMode; let stage: SandboxStage; @ViewBuilder let full: () -> V
     var body: some View { if photo.on { ZStack { SceneView(source: stage, clear: Stage.clear); PhotoBar(photo: photo) } } else { full() } }
 }
+#if os(macOS)
 /// The whole window: the city, with a flat panel for adding things and a bar for the time and weather.
 struct SandboxView: View {
     @EnvironmentObject var model: AppModel
@@ -26,12 +27,12 @@ struct SandboxView: View {
                     HStack(alignment: .top, spacing: 14) {
                         Round(icon: "arrow.left", help: "back") { model.leaveSandbox() }
                         VStack(alignment: .leading, spacing: 2) { Text(stage.place.lowercased()).font(.light(26)); if !stage.note.isEmpty { Text(stage.note).font(.plain(12)) } }.shadow(color: .black, radius: 3).allowsHitTesting(false)
-                        Spacer(); if stage.film == nil, stage.quest == nil, stage.status == nil, Play.app != nil { Round(icon: "gamecontroller", help: "play here in the game, with all weapons and cheats") { if let q = stage.roam { model.playInGame(sandbox: q, stage.episode) } else { stage.say("move closer to the ground first") } } }; if stage.status == nil, stage.quest == nil { Round(icon: "camera", help: "photo mode (P)") { stage.openPhoto() } }; Round(icon: "map", on: small, help: "small map") { small.toggle() }; Round(icon: "sidebar.right", on: panel, help: "panel") { panel.toggle() }
+                        Spacer(); if stage.film == nil, stage.quest == nil, stage.status == nil, Play.app != nil { Round(icon: "gamecontroller", help: "play here in the game, with all weapons and cheats. rumour has it four typed letters do more") { if let q = stage.roam { model.playInGame(sandbox: q, stage.episode) } else { stage.say("move closer to the ground first") } } }; if stage.status == nil, stage.quest == nil { Round(icon: "camera", help: "photo mode (P)") { stage.openPhoto() } }; Round(icon: "map", on: small, help: "small map") { small.toggle() }; Round(icon: "sidebar.right", on: panel, help: "panel") { panel.toggle() }
                     }.padding(.horizontal, 24).padding(.top, 38).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     if small, stage.status == nil { MiniMap(stage: stage, map: stage.radar) { map = true }.padding(.leading, 22).padding(.bottom, 18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
                     VStack(spacing: 10) {
                         if stage.film != nil { FilmLine(stage: stage, clock: stage.reel) }
-                        if let t = stage.picked { WhileStill(clock: stage.reel) { chosen(t) } }
+                        if let t = stage.picked { WhileStill(clock: stage.reel) { ThingBar(stage: stage, t: t) } }
                         else { Text(stage.film != nil && stage.brush == nil ? "click someone, move the time, then drag them where they should be by then" : stage.brush.map { "click where to put \($0.title)   esc to stop" } ?? (stage.walking ? "drag to look   W A S D to walk   shift to run   space to jump   G to fly" : "drag to look   W A S D to move   Q E down and up   shift faster   scroll sets speed   G to walk")).font(.plain(12)).padding(8).background(Color.black.opacity(0.6)).allowsHitTesting(false) }
                     }.padding(.bottom, 14).frame(maxHeight: .infinity, alignment: .bottom)
                     if map { BigMap(stage: stage, map: stage.radar) { map = false } }
@@ -55,7 +56,12 @@ struct SandboxView: View {
         }.foregroundStyle(.white).dropDestination(for: URL.self) { u, _ in let s = u.filter { Shelf.playable.contains($0.pathExtension.lowercased()) }, g = u.filter { !s.contains($0) }; if !s.isEmpty { model.bringSounds(s) }; if !g.isEmpty { model.bringGmod(g) }; return true }
             .alert("Remove everything you added?", isPresented: $sure) { Button("Remove", role: .destructive) { stage.clear() }; Button("Cancel", role: .cancel) {} } message: { Text("Undo brings it back while the sandbox is open.") }
     }
-    private func chosen(_ t: Thing) -> some View {
+}
+#endif
+/// What can be done with the chosen car, person or object.
+struct ThingBar: View {
+    @ObservedObject var stage: SandboxStage; let t: Thing
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if t.kind == .person { Pivot(items: Act.all.map { ($0.id, $0.id) }, pick: Binding { t.act } set: { a in stage.edit { $0.act = a } }, size: 14); if t.act.contains("/") { Text(t.act).font(.plain(11)).foregroundStyle(Metro.dim) } }
             if t.kind == .car, stage.film == nil { HStack(spacing: 14) { Pivot(items: [("park", "parked"), ("auto", "drives by itself"), ("path", "my path")], pick: Binding { t.drive ?? "park" } set: { stage.drive($0) }, size: 14); if t.drive == "path" { if stage.drawing { Flat(title: "drive", icon: "play.fill") { stage.finishPath() } } else { Flat(title: "new path", color: Metro.faint) { stage.clearPath() } } } }
@@ -75,7 +81,7 @@ struct SandboxView: View {
 /// Hidden while a scene plays.
 private struct WhileStill<C: View>: View { @ObservedObject var clock: FilmClock; @ViewBuilder let content: () -> C; var body: some View { if !clock.playing, clock.exporting == nil { content() } } }
 
-private struct SandboxPanel: View {
+struct SandboxPanel: View {
     let stage: SandboxStage, game: [Thing.Kind: [Choice]], gmod: [Thing.Kind: [Choice]], gmodNote: String, bring: () -> Void, bringSound: () -> Void, moves: [String], readMoves: () -> Void
     private enum Tab { case car, person, object, place, move, scene, sound, quest }
     @State private var tab = Tab.car
@@ -85,26 +91,36 @@ private struct SandboxPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Pivot(items: [(Tab.car, "cars"), (.person, "people"), (.object, "objects")], pick: $tab)
+            #if os(macOS)
             Pivot(items: [(Tab.place, "places"), (.move, "moves"), (.scene, "scenes")], pick: $tab)
             Pivot(items: [(Tab.sound, "sounds"), (.quest, "missions")], pick: $tab)
+            #else
+            Pivot(items: [(Tab.place, "places"), (.move, "moves")], pick: $tab)
+            #endif
             if !(tab == .quest && stage.quest != nil) { Search(hint: tab == .place ? "neighbourhood" : tab == .move ? "walk, sit, fight, wave" : tab == .sound ? "words, or a name" : "search", text: $text) }; let q = text.lowercased()
             if tab == .place {
                 Pivot(items: [(Episode.iv, "iv"), (.tlad, "damned"), (.tbogt, "gay tony")], pick: Binding { stage.episode } set: { stage.episode = $0 }, size: 13)
                 ScrollView { LazyVStack(spacing: 0) { ForEach(stage.spots.filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.area.contains(q) }) { s in Row(title: s.title, detail: s.area, on: false) { stage.go(s) } } } }
             } else if tab == .scene { SceneList(stage: stage, find: q)
-            } else if tab == .quest { QuestList(stage: stage, find: q)
+            } else if tab == .quest {
+                #if os(macOS)
+                QuestList(stage: stage, find: q)
+                #endif
             } else if tab == .sound { SoundList(stage: stage, find: q, bring: bringSound)
             } else if tab == .move {
                 let l = moves.filter { m in q.split(separator: " ").allSatisfy { m.contains($0) } }; Text(moves.isEmpty ? "reading the animations" : "click a person, then pick what they do").font(.plain(11)).foregroundStyle(Metro.dim)
                 ScrollView { LazyVStack(spacing: 0) { ForEach(l, id: \.self) { m in let i = m.lastIndex(of: "/") ?? m.startIndex; Row(title: m[m.index(after: i)...].replacingOccurrences(of: "_", with: " "), detail: String(m[..<i]), on: false) { if stage.picked?.kind == .person { stage.edit { $0.act = m } } else { stage.say("click a person first") } } } } }.onAppear(perform: readMoves)
                 Text("\(l.count) animations").font(.plain(11)).foregroundStyle(Metro.dim)
             } else {
+                #if os(macOS)
                 HStack { Pivot(items: [(false, "gta iv"), (true, "gmod")], pick: $other, size: 13); Spacer(); if other { Button(action: bring) { Image(systemName: "plus") }.buttonStyle(Press()).help("import a GMod addon, model or folder").accessibilityLabel("import") } }
+                #endif
                 let lists = other ? gmod : game, k: Thing.Kind = tab == .car ? .car : tab == .person ? .person : .object, l = (lists[k] ?? []).filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.model.contains(q) || (other && $0.detail.lowercased().contains(q)) }
                 if other, !gmodNote.isEmpty { Text(gmodNote).foregroundStyle(Metro.dim).fixedSize(horizontal: false, vertical: true) } else if lists.isEmpty { Text("reading the lists").foregroundStyle(Metro.dim) }
+                if ["phys", "gravity gun", "tool gun", "toolgun", "spawn menu", "spawnmenu", "garry"].contains(where: { q.hasPrefix($0) }) { Text("you won't find that in a list. close the search, look at the street and type what this list is called").foregroundStyle(Metro.accent).fixedSize(horizontal: false, vertical: true) }
                 ScrollView { LazyVStack(spacing: 0) { ForEach(l) { c in Row(title: c.title, detail: c.detail, on: brush == c.id) { stage.brush = brush == c.id ? nil : c } } } }
-                Text("\(l.count) to choose from").font(.plain(11)).foregroundStyle(Metro.dim)
+                Text("\(l.count) to choose from").font(.plain(11)).foregroundStyle(Metro.dim).help(other ? "they would rather be out there, where someone types their name" : "")
             }
-        }.padding(.horizontal, 14).padding(.top, 38).padding(.bottom, 10).onReceive(stage.$brush) { brush = $0?.id }.onChange(of: tab) { text = "" }
+        }.padding(.horizontal, 14).padding(.top, Split<EmptyView, EmptyView>.panelTop).padding(.bottom, 10).onReceive(stage.$brush) { brush = $0?.id }.onChange(of: tab) { text = "" }
     }
 }

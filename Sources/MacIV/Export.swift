@@ -1,4 +1,5 @@
-import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
 import simd
 
 /// Writes files out of the archives. Refuses to write anywhere inside the game folder.
@@ -14,7 +15,7 @@ enum Exporter {
         } }
         return n
     }
-    static func png(_ t: TextureData, to u: URL) throws { guard let i = t.image() else { throw ViewerError("\(t.name) is in a format MacIV can't read.") }; Snapshot.write(i, u) }
+    static func png(_ t: TextureData, to u: URL) throws { guard let i = t.image() else { throw ViewerError("\(t.name) is in a format MacIV can't read.") }; i.write(u) }
     static func textures(_ list: [TextureData], to dir: URL, _ lib: GameLibrary) throws -> Int {
         try check(dir, lib); for t in list { try png(t, to: dir.appendingPathComponent(safe(t.name) + ".png")) }; return list.count
     }
@@ -27,7 +28,7 @@ enum Exporter {
             let tex = m.material.textures[Material.diffuse] ?? "", mat = safe(tex.isEmpty ? "plain" : tex)
             if mats.insert(mat).inserted {
                 mtl += "newmtl \(mat)\nKd 1 1 1\n"
-                if let d = b.texture(tex, own), let i = d.image() { Snapshot.write(i, dir.appendingPathComponent(mat + ".png")); mtl += "map_Kd \(mat).png\n"; if m.material.bucket != 0 { mtl += "map_d \(mat).png\n" } }
+                if let d = b.texture(tex, own), let i = d.image() { i.write(dir.appendingPathComponent(mat + ".png")); mtl += "map_Kd \(mat).png\n"; if m.material.bucket != 0 { mtl += "map_d \(mat).png\n" } }
             }
             group += 1; o += "g \(part)_\(group)\nusemtl \(mat)\n"; var v = "", vt = "", vn = ""
             for x in m.vertices {
@@ -44,8 +45,14 @@ enum Exporter {
         try mtl.write(to: dir.appendingPathComponent(safe(name) + ".mtl"), atomically: true, encoding: .utf8)
     }
 
+    #if os(macOS)
     @MainActor static func pickFolder() -> URL? {
         let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Export here"; p.message = "Choose a folder to export to"
         return p.runModal() == .OK ? p.url : nil
     }
+    #endif
+}
+extension CGImage {
+    /// Saves it as a PNG.
+    func write(_ u: URL) { if let d = CGImageDestinationCreateWithURL(u as CFURL, UTType.png.identifier as CFString, 1, nil) { CGImageDestinationAddImage(d, self, nil); CGImageDestinationFinalize(d) } }
 }

@@ -22,6 +22,7 @@ final class GameLibrary: @unchecked Sendable {
     private var txdParents: [String: String] = [:]
     let carColors: [SIMD3<Float>]
 
+    #if os(macOS)
     /// Where the game usually is: Steam's folder, CrossOver bottles and Sikarugir wrappers.
     static func guesses(remembered: Bool = true) -> [URL] {
         var out: [URL] = []
@@ -40,6 +41,7 @@ final class GameLibrary: @unchecked Sendable {
         }
         return out
     }
+    #endif
     static func looksRight(_ u: URL) -> Bool {
         ["GTAIV.exe", "pc/anim/cuts.img"].allSatisfy { FileManager.default.fileExists(atPath: u.appendingPathComponent($0).path) }
     }
@@ -82,16 +84,16 @@ final class GameLibrary: @unchecked Sendable {
     func archive(_ path: String) -> [String: FileEntry] {
         lock.lock(); defer { lock.unlock() }
         if let a = img[path] { return a }
-        let u = root.appendingPathComponent(path)
+        let u = root.appendingPathComponent(path), before = ReadFile.misses
         let a = (try? path.hasSuffix(".rpf") ? Archives.rpf(u, key) : Archives.img(u, key)) ?? [:]
-        img[path] = a; return a
+        if ReadFile.misses == before { img[path] = a }; return a
     }
     /// Like `archive`, but without holding the lock while reading, so many can be read at once.
     func table(_ path: String) -> [String: FileEntry] {
         lock.lock(); if let a = img[path] { lock.unlock(); return a }; lock.unlock()
-        let u = root.appendingPathComponent(path)
+        let u = root.appendingPathComponent(path), before = ReadFile.misses
         let a = (try? path.lowercased().hasSuffix(".rpf") ? Archives.rpf(u, key) : Archives.img(u, key)) ?? [:]
-        lock.lock(); img[path] = a; lock.unlock(); return a
+        if ReadFile.misses == before { lock.lock(); img[path] = a; lock.unlock() }; return a
     }
     /// True for anything inside the game folder.
     func contains(_ u: URL) -> Bool {

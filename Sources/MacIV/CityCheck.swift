@@ -6,9 +6,8 @@ import simd
 /// Checks for the sandbox: still pictures, and speed and memory while flying.
 enum CityCheck {
     static var game: GameLibrary? { GameLibrary.guesses().compactMap(GameLibrary.locate).first.flatMap { try? GameLibrary(root: $0) } }
-    static func target(_ w: Int, _ h: Int, shared: Bool) -> MTLTexture { let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Renderer.colorFormat, width: w, height: h, mipmapped: false); d.usage = .renderTarget; d.storageMode = shared ? .shared : .private; return Renderer.shared.device.makeTexture(descriptor: d)! }
     static func picture(_ f: SceneFrame, _ w: Int, _ h: Int) -> CGImage? {
-        let t = target(w, h, shared: true); guard let cb = Renderer.shared.queue.makeCommandBuffer() else { return nil }
+        let t = Renderer.target(w, h, shared: true); guard let cb = Renderer.shared.queue.makeCommandBuffer() else { return nil }
         CityRenderer.shared.draw(cb, f, to: t, dt: 1, settled: true); cb.commit(); cb.waitUntilCompleted(); if let e = cb.error { print("gpu error", e) }
         var px = [UInt8](repeating: 0, count: w * h * 4); t.getBytes(&px, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         return CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
@@ -21,7 +20,7 @@ enum CityCheck {
     /// `--fly <hour>`: time per frame at full-screen size and memory on a trip across the city.
     static func fly(_ a: [String]) {
         guard let lib = game, let tc = TimeCycle(lib.root.appendingPathComponent("pc/data/timecyc.dat")) else { return }; let hour = Float(a.first ?? "12") ?? 12
-        let assets = Assets(lib), wv = Water.read(lib.root.appendingPathComponent("common/data/water.dat")), water = Renderer.shared.device.makeBuffer(bytes: wv, length: wv.count * 16), out = target(2816, 1584, shared: false); _ = assets.world(.iv)
+        let assets = Assets(lib), wv = Water.read(lib.root.appendingPathComponent("common/data/water.dat")), water = Renderer.shared.device.makeBuffer(bytes: wv, length: wv.count * 16), out = Renderer.target(2816, 1584, shared: false); _ = assets.world(.iv)
         let stops: [SIMD3<Float>] = [[-200, 600, 30], [0, 100, 40], [100, -500, 60], [700, -200, 60], [1100, 200, 35], [1500, 700, 40], [900, 1700, 40], [-1200, 900, 40], [-1400, -300, 40]]
         for i in 0..<stops.count { let eye = stops[i], t0 = CACurrentMediaTime(), c = assets.city(eye, .iv, radius: 240, far: 2600), t1 = CACurrentMediaTime(), near = assets.city(eye + [40, 0, 0], .iv, radius: 240, far: 2600), t2 = CACurrentMediaTime(); _ = near; var cpu = 0.0, gpu = 0.0, worst = 0.0
             for k in 0..<6 { let cam = ViewCamera(eye: eye, rotation: simd_quatf(angle: Float(k), axis: [0, 0, 1]) * simd_quatf(angle: -0.15, axis: [1, 0, 0]), fov: 55), s = CACurrentMediaTime(), cb = Renderer.shared.queue.makeCommandBuffer()!
@@ -43,7 +42,7 @@ enum CityCheck {
         func check(_ ok: Bool, _ t: String) { print(ok ? "ok  " : "FAIL", t); if !ok { fails += 1 } }
         func run(_ seconds: Double) async { for _ in 0..<Int(seconds * 60) { _ = s.render(aspect: 1.6, dt: 1 / 60.0); if !s.settled { try? await Task.sleep(for: .milliseconds(4)) } } }
         func ready() async { let t = Date(); repeat { _ = s.render(aspect: 1.6, dt: 0.001); try? await Task.sleep(for: .milliseconds(20)) } while !s.settled && -t.timeIntervalSinceNow < 30 }
-        func shot(_ n: String) { if let f = s.render(aspect: 1.6, dt: 0), let i = picture(f, 1440, 900) { Snapshot.write(i, URL(fileURLWithPath: out + "/" + n + ".png")) } }
+        func shot(_ n: String) { if let f = s.render(aspect: 1.6, dt: 0), let i = picture(f, 1440, 900) { Snapshot.save(i, URL(fileURLWithPath: out + "/" + n + ".png")) } }
         let c = SandboxStage.choices(lib, a); print("cars", c[.car]!.count, "people", c[.person]!.count, "objects", c[.object]!.count, "places", s.spots.count); print(c[.car]!.prefix(8).map(\.title), c[.person]!.prefix(8).map(\.title), s.spots.prefix(6).map(\.title))
         await ready(); shot("0")
         func put(_ k: Thing.Kind, _ n: String, _ x: Float, _ y: Float) { let had = s.things.count; s.brush = c[k]!.first { $0.model == n }; if s.brush == nil { check(false, "no \(n)") }; s.click(x, y); check(s.things.count == had + 1, "put \(n) at \(s.things.last.map { "\($0.at)" } ?? "-")") }
@@ -63,8 +62,9 @@ enum CityCheck {
             let store = URL(fileURLWithPath: out + "/store-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: store) }
             if let p = Gmod.steam.first?.appendingPathComponent("common/GarrysMod/garrysmod/cache/workshop/380745554.gma"), FileManager.default.fileExists(atPath: p.path) { do { print(try Gmod.bring(p, into: store)); check(Gmod(store).entry("models/player/norrland/homer.mdl") != nil, "imported addon is found"); do { _ = try Gmod.bring(p, into: store); check(false, "a second import is refused") } catch { check(true, "a second import is refused: \(error.localizedDescription)") } } catch { check(false, "import: \(error.localizedDescription)") } }
             do { _ = try Gmod.bring(URL(fileURLWithPath: "/usr/share/dict/words"), into: store); check(false, "other files are refused") } catch { check(true, "other files are refused") } }
+        var told = 0; s.onSecret = { told += 1 }; let on = s.walking; for k: UInt16 in [5, 46, 5, 46, 31, 2] { _ = s.key(k, down: true, shift: false); _ = s.key(k, down: false, shift: false) }; check(told == 1 && s.camera.keys.isEmpty, "the secret word is heard once"); if s.walking != on { s.walking = on }
         // Photo mode stops the city, takes a large picture and puts the view back.
-        let zoom = s.camera.fov; s.openPhoto(); s.photo.fov = 20; _ = s.render(aspect: 1.6, dt: 0); s.photo.look(0.5, 0.6); _ = s.photo.take?(640); try? await Task.sleep(for: .milliseconds(200)); check(s.photo.focus.blur > 0, "photo: clicking focuses, \(s.photo.focus.at) m"); let big = s.photo.take?(3840); check(big?.width == 3840 && big?.height == 2400, "photo \(big?.width ?? 0) x \(big?.height ?? 0)"); if let big { Snapshot.write(big, URL(fileURLWithPath: out + "/photo.png")) }; s.photo.on = false; check(s.camera.fov == zoom, "photo: the zoom goes back")
+        let zoom = s.camera.fov; s.openPhoto(); s.photo.fov = 20; _ = s.render(aspect: 1.6, dt: 0); s.photo.look(0.5, 0.6); _ = s.photo.take?(640); try? await Task.sleep(for: .milliseconds(200)); check(s.photo.focus.blur > 0, "photo: clicking focuses, \(s.photo.focus.at) m"); let big = s.photo.take?(3840); check(big?.width == 3840 && big?.height == 2400, "photo \(big?.width ?? 0) x \(big?.height ?? 0)"); if let big { Snapshot.save(big, URL(fileURLWithPath: out + "/photo.png")) }; s.photo.on = false; check(s.camera.fov == zoom, "photo: the zoom goes back")
         print(fails == 0 ? "all fine" : "\(fails) failed")
     }
     /// `--lamps <x> <y> <z> <radius>`: which models near a place carry lamps, and which look like they should.
@@ -80,6 +80,6 @@ enum CityCheck {
         _ = assets.world(.iv); print("map", -t0.timeIntervalSinceNow); let c = assets.city(eye, .iv, radius: 240, far: 2600); print("city", -t0.timeIntervalSinceNow, c.batches.count, "models", c.lamps.count, "lamps")
         let cam = ViewCamera(eye: eye, rotation: simd_quatf(angle: n[3] * .pi / 180, axis: [0, 0, 1]) * simd_quatf(angle: n[4] * .pi / 180, axis: [1, 0, 0]), fov: 55)
         for s in a.dropFirst(7) { let p = s.split(separator: ":"), h = Float(p[0]) ?? 12, w = p.count > 1 ? Weather(rawValue: Int(p[1]) ?? 0) ?? .extraSunny : .extraSunny
-            if let i = picture(SceneFrame(frame: FrameU(), batches: c.batches, city: look(tc, h, w, cam, c.lamps, water)), 1280, 720) { Snapshot.write(i, URL(fileURLWithPath: a[0]).appendingPathComponent("\(a[1])_\(p[0])_\(w.rawValue).png")) } }
+            if let i = picture(SceneFrame(frame: FrameU(), batches: c.batches, city: look(tc, h, w, cam, c.lamps, water)), 1280, 720) { Snapshot.save(i, URL(fileURLWithPath: a[0]).appendingPathComponent("\(a[1])_\(p[0])_\(w.rawValue).png")) } }
     }
 }

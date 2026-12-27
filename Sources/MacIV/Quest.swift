@@ -33,7 +33,7 @@ struct Quest: Codable, Equatable, Identifiable {
     // MARK: making the script
 
     /// Writes the mission in the game's own compiled form.
-    func compile(_ key: GameKey, free: Bool = false, _ known: (String) -> Bool) -> Data {
+    func compile(_ key: GameKey, free: Bool = false, gmod: GmodList? = nil, show act: Int = 0, outfit: [Outfit.Piece] = [], drive: UUID? = nil, _ known: (String) -> Bool) -> Data {
         let c = Assembler(), cast = cast(known), slot = Dictionary(uniqueKeysWithValues: cast.enumerated().map { ($1.id, 40 + $0) }), awake = Dictionary(uniqueKeysWithValues: cast.enumerated().map { ($1.id, 100 + $0) }); let me = 1, index = 0, blip = 2, lost = 3
         func name(_ m: String) { c.int(Int32(bitPattern: joaat(m.lowercased()))) }; func place(_ p: [Float], _ up: Float = 0) { c.float(p[0]); c.float(p[1]); c.float(p[2] + up) }
         func show(_ t: String, _ ms: Int) { c.word("STRING"); c.word(Self.plain(t)); c.int(Int32(ms)); c.int(1); c.call(0x0CA539D6, 4, 0) }
@@ -54,7 +54,7 @@ struct Quest: Codable, Equatable, Identifiable {
                 if let w = parts[t.id]?.weapon, w > 0 { c.get(v); c.int(Int32(w)); c.int(w > 3 ? 30000 : 1); c.int(0); c.call(0x03E90416, 4, 0) } } }
         for m in models { name(m); c.call(0x00FA0E33, 1, 0) }
         c.int(0); c.call(0x4E68316C, 1, 0); c.call(0x1D8C324A, 0, 0) // takes the game's loading text away
-        c.int(1000); c.call(0x04D72200, 1, 0); c.get(index); c.int(1); c.call(0x1A6203EA, 2, 0); show(title, 4000); if free { roam(c, me, index, cast.filter { $0.kind == .person }.map { slot[$0.id]! }); return c.script(locals: 100 + max(1, cast.count), key) }; wait(3500)
+        c.int(1000); c.call(0x04D72200, 1, 0); c.get(index); c.int(1); c.call(0x1A6203EA, 2, 0); show(title, 4000); if free { if let v = drive.flatMap({ slot[$0] }) { c.get(me); c.get(v); c.call(0x73D3504A, 2, 0); if act == 9 { wait(9000); c.get(me); c.call(0x1114089D, 1, 0) } }; let arm = c.label(), extra = gmod.map { GmodMode(c, me: me, index: index, arm: arm, list: $0, show: act) }; roam(c, me, index, cast.filter { $0.kind == .person }.map { slot[$0.id]! }, arm, extra.map { ($0.tick, $0.busy) }, outfit); return extra?.k.data(key) ?? c.script(locals: 100 + max(1, cast.count), key) }; wait(3500)
 
         for s in steps {
             let v = s.who.flatMap { slot[$0] }, loop = c.label(), done = c.label()
@@ -84,16 +84,17 @@ struct Quest: Codable, Equatable, Identifiable {
         return c.script(locals: 100 + max(1, cast.count), key)
     }
     /// The sandbox in the game: no goals, every kind of weapon, and ammunition that never runs out. The rest (cars, god mode, weather and so on) is in Liberty Pro Max's own menu.
-    private func roam(_ c: Assembler, _ me: Int, _ index: Int, _ people: [Int]) {
-        let now = 4, clip = 5, loop = c.label(), arm = c.label(), alive = c.label(), begin = c.label(); func wait(_ ms: Int32) { c.int(ms); c.call(0x266716AC, 1, 0) }
+    private func roam(_ c: Assembler, _ me: Int, _ index: Int, _ people: [Int], _ arm: Assembler.Label, _ extra: (tick: Assembler.Label, busy: Int)?, _ outfit: [Outfit.Piece]) {
+        let now = 4, clip = 5, loop = c.label(), alive = c.label(), begin = c.label(); func wait(_ ms: Int32) { c.int(ms); c.call(0x266716AC, 1, 0) }
         func give(_ w: Int32) { c.get(me); c.int(w); c.int(9999); c.int(0); c.call(0x03E90416, 4, 0) }; func mine() { c.get(index); c.address(me); c.call(0x511454A9, 2, 0) }
-        for p in people { c.get(p); c.call(0x43F5151F, 1, 0) }; c.int(0); c.call(0x4FE923DC, 1, 0); c.get(index); c.int(1_000_000); c.call(0x537379A8, 2, 0); c.sub(arm); c.jump(begin)
-        c.mark(arm); c.enter(); for w: Int32 in [3, 4, 11, 13, 17, 18, 9, 15] { give(w) }; c.leave()
-        c.mark(begin); wait(4000); c.word("STRING"); c.word("F4 opens the menu. K swaps your weapon."); c.int(9000); c.int(1); c.call(0x0CA539D6, 4, 0)
-        c.mark(loop); wait(0); mine(); c.get(me); c.call(0x6A6B4F18, 1, 1); c.unless(alive)
+        for p in people { c.get(p); c.call(0x43F5151F, 1, 0) }; c.int(0); c.call(0x4FE923DC, 1, 0); c.get(index); c.int(1_000_000); c.call(0x537379A8, 2, 0); func dress() { for p in outfit { c.get(me); c.int(Int32(p.slot)); c.int(Int32(p.drawable)); c.int(Int32(p.texture)); c.call(0x71A52973, 4, 0) } }; c.sub(arm); if extra != nil { dress() }; c.jump(begin)
+        c.mark(arm); c.enter(); for w: Int32 in [3, 4, 11, 13, 17, 18, 9, 15] { give(w) }; if extra == nil { dress() }; c.leave()
+        c.mark(begin); wait(4000); c.word("STRING"); c.word(extra == nil ? "F4 opens the menu. K swaps your weapon." : "Q: spawn menu. T: physics gun, tool gun. Z: undo."); c.int(9000); c.int(1); c.call(0x0CA539D6, 4, 0)
+        c.mark(loop); wait(0); if let extra { c.sub(extra.tick) }; mine(); c.get(me); c.call(0x6A6B4F18, 1, 1); c.unless(alive)
         // Back from the hospital: everything is handed out again.
         let still = c.label(), back = c.label(); c.mark(still); wait(200); c.get(index); c.call(0x08274BA4, 1, 1); c.unless(still); mine(); c.get(me); c.call(0x6A6B4F18, 1, 1); c.unless(back); c.jump(still); c.mark(back); wait(1500); mine(); c.sub(arm); c.jump(loop)
-        c.mark(alive); c.get(me); c.address(now); c.call(0x5AB8289F, 2, 1); c.unless(loop)
+        c.mark(alive); if let extra { c.get(extra.busy); c.not(); c.unless(loop) } // the physics gun and tool gun stay without shots
+        c.get(me); c.address(now); c.call(0x5AB8289F, 2, 1); c.unless(loop)
         let hands = c.label(); c.get(now); c.int(3); c.more(); c.unless(hands); c.int(19); c.get(now); c.more(); c.unless(hands); c.get(me); c.get(now); c.int(9999); c.call(0x437D247E, 3, 0)
         c.get(now); c.int(6); c.more(); c.unless(hands); c.get(me); c.get(now); c.address(clip); c.call(0x01794A3C, 3, 0); c.get(clip); c.int(1); c.more(); c.unless(hands); c.get(me); c.get(now); c.get(clip); c.call(0x6E1A0A84, 3, 1); c.unless(hands); c.mark(hands)
         c.int(37); c.call(0x540D127D, 1, 1); c.unless(loop)
@@ -114,6 +115,7 @@ final class Assembler {
     func mark(_ l: Label) { spots[l.n] = code.count }
     private func to(_ op: UInt8, _ l: Label) { code.append(op); uses.append((code.count, l.n)); four(0) }
     func jump(_ l: Label) { to(34, l) }; func unless(_ l: Label) { to(35, l) }; func sub(_ l: Label) { to(46, l) }
+    func op(_ o: UInt8) { code.append(o) }
     func not() { code.append(6) }; func same() { code.append(8) }; func more() { code.append(10) }
     func int(_ v: Int32) { if v >= -16, v < 160 { code.append(UInt8(v + 96)) } else { code.append(41); four(UInt32(bitPattern: v)) } }
     func float(_ v: Float) { code.append(42); four(v.bitPattern) }
@@ -122,8 +124,9 @@ final class Assembler {
     func get(_ n: Int) { address(n); code.append(49) }; func set(_ n: Int) { address(n); code.append(50) }
     func call(_ hash: UInt32, _ take: UInt8, _ give: UInt8) { code += [45, take, give]; four(hash) }
     func enter() { code += [47, 0, 2, 0] }; func leave() { code += [48, 0, 0] }
-    func script(locals: Int, _ key: GameKey) -> Data {
+    func script(locals: Int, _ key: GameKey, _ values: [Int: Int32] = [:]) -> Data {
         for (at, l) in uses { let v = UInt32(spots[l]!); for k in 0..<4 { code[at + k] = UInt8(truncatingIfNeeded: v >> UInt32(8 * k)) } }
-        var d = Data(); for v in [UInt32(0x0E726373), UInt32(code.count), UInt32(locals), 0, 0, 0x7E204400] { for k in 0..<4 { d.append(UInt8(truncatingIfNeeded: v >> UInt32(8 * k))) } }; return d + key.encrypt(Data(code)) + key.encrypt(Data(count: locals * 4))
+        var rest = Data(count: locals * 4); for (n, v) in values { for k in 0..<4 { rest[n * 4 + k] = UInt8(truncatingIfNeeded: v >> Int32(8 * k)) } }
+        var d = Data(); for v in [UInt32(0x0E726373), UInt32(code.count), UInt32(locals), 0, 0, 0x7E204400] { for k in 0..<4 { d.append(UInt8(truncatingIfNeeded: v >> UInt32(8 * k))) } }; return d + key.encrypt(Data(code)) + key.encrypt(rest)
     }
 }

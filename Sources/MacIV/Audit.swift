@@ -34,8 +34,8 @@ enum Audit {
                     if let im = SceneFrame(frame: FrameU(), items: s.actors(t), batches: s.batches(t), city: look).picture(w, h) { let p = pixels(im); var hist = [UInt32: Int](), light = 0, white = 0
                         for k in stride(from: 0, to: p.count, by: 4) { hist[UInt32(p[k]) << 16 | UInt32(p[k + 1]) << 8 | UInt32(p[k + 2]), default: 0] += 1; let v = Int(p[k]) + Int(p[k + 1]) + Int(p[k + 2]); light += v; if v > 750 { white += 1 } }
                         let mean = light / (3 * w * h); if mean < 8 { notes.append("city light: nearly black at \(Int(t)) s") }; if white > w * h * 2 / 5 { notes.append("city light: burnt out at \(Int(t)) s") }; let flat = Double(hist.values.max() ?? 0) / Double(w * h); if flat > 0.6 { notes.append("city light: \(Int(flat * 100))% one colour at \(Int(t)) s") }
-                        Snapshot.write(im, dir.appendingPathComponent(String(format: "%03d_%dc.png", n, i))) } else { notes.append("city light: no picture at \(Int(t)) s") } }
-                Snapshot.write(one, dir.appendingPathComponent(String(format: "%03d_%d.png", n, i)))
+                        Snapshot.save(im, dir.appendingPathComponent(String(format: "%03d_%dc.png", n, i))) } else { notes.append("city light: no picture at \(Int(t)) s") } }
+                Snapshot.save(one, dir.appendingPathComponent(String(format: "%03d_%d.png", n, i)))
             }
             print(n, c.id, "\(frames) frames", notes.isEmpty ? "ok" : notes.joined(separator: "; ")); fflush(stdout)
         } }

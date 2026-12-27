@@ -22,7 +22,7 @@ extension CityCheck {
             let a = AVURLAsset(url: u), length = (try? await a.load(.duration).seconds) ?? 0, v = try? await a.loadTracks(withMediaType: .video).first, size = (try? await v?.load(.naturalSize)) ?? .zero, sound = try? await a.loadTracks(withMediaType: .audio).first
             check(abs(length - (e - s)) < 0.1 && Int(size.height) == h, String(format: "%@: %.2f s, %.0f x %.0f, made in %.1f s", n, length, size.width, size.height, -began.timeIntervalSinceNow)); check((sound != nil) == (p.sound != nil), "\(n): sound \(sound != nil)")
             let g = AVAssetImageGenerator(asset: a); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero; var all: [CGImage] = []
-            for q in [0.05, (e - s) / 2, e - s - 0.1] { if let i = try? await g.image(at: CMTime(seconds: q, preferredTimescale: 600)).image { all.append(i) } }; for (k, i) in all.enumerated() { Snapshot.write(i, dir.appendingPathComponent("\(n)-\(k).png")) }; check(all.count == 3 && all.allSatisfy { spread($0) > 8 }, "\(n): something to see in it"); return all
+            for q in [0.05, (e - s) / 2, e - s - 0.1] { if let i = try? await g.image(at: CMTime(seconds: q, preferredTimescale: 600)).image { all.append(i) } }; for (k, i) in all.enumerated() { Snapshot.save(i, dir.appendingPathComponent("\(n)-\(k).png")) }; check(all.count == 3 && all.allSatisfy { spread($0) > 8 }, "\(n): something to see in it"); return all
         }
         _ = await film("scene", 60, 62, 720)
         if let f = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(standardFormatWithSampleRate: Mixer.rate, channels: 2)!, frameCapacity: 96000), let s = p.sound, let u = Optional(dir.appendingPathComponent("cut.m4a")) {

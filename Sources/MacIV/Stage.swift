@@ -23,10 +23,16 @@ final class Stage: @unchecked Sendable {
             let g = a.model(list[i].0.model, c.episode, variation: list[i].1.variations[list[i].0.id] ?? [], paint: list[i].1.vehicleColors[list[i].0.id] ?? [], worn: list[i].1.pedProps[list[i].0.id] ?? [])
             if g.meshes.isEmpty { l.lock(); missing.append(list[i].0.model); l.unlock() }
         } }
-        guard surroundings else { return }
         let root = a.lib.root; cycle = TimeCycle(root.appendingPathComponent(c.episode.rawValue + "pc/data/timecyc.dat")) ?? TimeCycle(root.appendingPathComponent("pc/data/timecyc.dat"))
         let wet = Water.read(root.appendingPathComponent("common/data/water.dat")); if !wet.isEmpty { sea = Renderer.shared.device.makeBuffer(bytes: wet, length: wet.count * 16) }
-        progress?("surroundings")
+        if surroundings { progress?("surroundings"); show(surround()) }
+    }
+    typealias Surroundings = (places: [(batches: [StaticBatch], lamps: LampGrid)], placeOf: [Int])
+    /// Puts the surroundings in. When the scene already plays, only on the main thread, where it is drawn.
+    func show(_ s: Surroundings) { places = s.places; placeOf = s.placeOf }
+    /// Loads the city around the scene. It can come after the rest. `told` hears how much of it is done, and answers whether to go on.
+    func surround(_ told: (@Sendable (Double) -> Bool)? = nil) -> Surroundings {
+        let c = cut, a = assets; var places: [(batches: [StaticBatch], lamps: LampGrid)] = [], placeOf: [Int] = []
         // Sections that share a place share its map. What to load follows the camera, which can travel a long way.
         var spots: [(offset: SIMD3<Float>, gone: [String], section: CutSection, eyes: [SIMD3<Float>])] = []
         for (i, s) in c.file.sections.enumerated() {
@@ -36,7 +42,8 @@ final class Stage: @unchecked Sendable {
             if let cam = clips[i][s.camera.lowercased()] { for f in stride(from: Float(0), to: Float(cam.frames), by: 10) { if let p = cam.vector(f, Track.camPosition) {
                 let e = s.offset + p; if !spots[k].eyes.contains(where: { simd_distance($0, e) < 8 }) { spots[k].eyes.append(e) } } } }
         }
-        for s in spots { places.append(a.surroundings(s.eyes.isEmpty ? [s.offset] : s.eyes, c.episode, removing: s.section.removed)) }
+        let all = Double(spots.count); for (k, s) in spots.enumerated() { places.append(a.surroundings(s.eyes.isEmpty ? [s.offset] : s.eyes, c.episode, removing: s.section.removed, told: told.map { t in { t((Double(k) + $0) / all) } })) }
+        return (places, placeOf)
     }
     func batches(_ t: Double) -> [StaticBatch] { let i = section(t).0; return placeOf.indices.contains(i) ? places[placeOf[i]].batches : [] }
     var placeCount: Int { places.count }

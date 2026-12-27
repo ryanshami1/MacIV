@@ -146,7 +146,7 @@ final class Renderer: @unchecked Sendable {
     func texture(_ t: TextureData) -> MTLTexture? {
         let f: MTLPixelFormat
         switch t.format { case 0x31545844: f = .bc1_rgba; case 0x33545844: f = .bc2_rgba; case 0x35545844: f = .bc3_rgba; case 50: f = .r8Unorm; case 21, 22: f = .bgra8Unorm; default: return nil }
-        let block = Models.blockBytes(t.format)
+        let block = Models.blockBytes(t.format); if block > 0, !device.supportsBCTextureCompression { return unpacked(t) }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: t.width, height: t.height, mipmapped: false)
         // Metal needs whole blocks at each level; stop before levels smaller than one.
         var levels = 0, off = 0; for l in 0..<t.levels where levels == l { let w = t.width >> l, h = t.height >> l; if (block > 0 && min(w, h) < 4 && l > 0) || max(w, h) < 1 { break }; levels += 1 }
@@ -162,6 +162,13 @@ final class Renderer: @unchecked Sendable {
         return x
     }
 
+    /// For iPhones and iPads that can't show the game's packed pictures: unpacked, and without the largest sizes, which would take too much memory.
+    private func unpacked(_ t: TextureData) -> MTLTexture? {
+        var first = 0; while first + 1 < t.levels, max(t.width, t.height) >> first > 256 { first += 1 }; var last = first; while last + 1 < t.levels, min(t.width, t.height) >> (last + 1) >= 4 { last += 1 }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: max(1, t.width >> first), height: max(1, t.height >> first), mipmapped: false); d.mipmapLevelCount = last - first + 1; d.usage = .shaderRead; d.storageMode = .shared
+        guard let x = device.makeTexture(descriptor: d) else { return nil }; for l in first...last { guard let p = t.pixels(level: l) else { break }; x.replace(region: MTLRegionMake2D(0, 0, p.width, p.height), mipmapLevel: l - first, withBytes: p.bytes, bytesPerRow: p.width * 4) }; if t.format != 0x31545844 { x.label = "soft" }; return x
+    }
+
     func mesh(_ m: Mesh, lookup: (String) -> MTLTexture?, paint: [SIMD3<Float>] = [], world: Bool = false) -> GPUMesh? {
         guard let vb = device.makeBuffer(bytes: m.vertices, length: m.vertices.count * MemoryLayout<Vertex>.stride),
               let ib = device.makeBuffer(bytes: m.indices, length: m.indices.count * 2) else { return nil }
@@ -172,7 +179,7 @@ final class Renderer: @unchecked Sendable {
         if s.contains("glass") || s.contains("alpha") || s.contains("decal") || s.contains("lightsemissive") { g.u.mode = 2; g.blended = true }
         else if s.contains("hair") || s.contains("cutout") || s.contains("fence") || s.contains("tree") { g.u.mode = 1 }
         if !s.contains("vehicle"), !s.contains("ped"), !s.contains("hair") {
-            let soft = g.diffuse?.pixelFormat == .bc3_rgba || g.diffuse?.pixelFormat == .bc2_rgba
+            let soft = g.diffuse?.label == "soft" || g.diffuse?.pixelFormat == .bc3_rgba || g.diffuse?.pixelFormat == .bc2_rgba
             var k = m.material.bucket; if s.contains("tree") || k > 3 { k = 3 }; if s.contains("emissive"), soft { k = 1 }
             g.u.mode = k == 0 ? 0 : k == 3 ? 1 : 2; g.blended = k == 1 || k == 2
             if s.contains("emissive") { g.u.mode = 3; if k == 3 { g.blended = true } }
@@ -234,4 +241,7 @@ final class Renderer: @unchecked Sendable {
             }
         }
     }
+}
+extension Renderer {
+    static func target(_ w: Int, _ h: Int, shared: Bool) -> MTLTexture { let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Renderer.colorFormat, width: w, height: h, mipmapped: false); d.usage = .renderTarget; d.storageMode = shared ? .shared : .private; return Renderer.shared.device.makeTexture(descriptor: d)! }
 }

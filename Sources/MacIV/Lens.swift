@@ -65,7 +65,7 @@ extension SceneFrame {
     }
     /// The frame as a picture of any size.
     func picture(_ w: Int, _ h: Int) -> CGImage? {
-        let t = CityCheck.target(w, h, shared: true); guard let cb = Renderer.shared.queue.makeCommandBuffer() else { return nil }; draw(cb, to: t, dt: 1, settled: true); cb.commit(); cb.waitUntilCompleted(); if cb.error != nil { return nil }
+        let t = Renderer.target(w, h, shared: true); guard let cb = Renderer.shared.queue.makeCommandBuffer() else { return nil }; draw(cb, to: t, dt: 1, settled: true); cb.commit(); cb.waitUntilCompleted(); if cb.error != nil { return nil }
         var px = [UInt8](repeating: 0, count: w * h * 4); t.getBytes(&px, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         return CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
     }

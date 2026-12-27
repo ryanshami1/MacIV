@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>NSLocalNetworkUsageDescription</key><string>i4 gets your game's files from MacIV on your Mac.</string>
+<key>NSBonjourServices</key><array><string>_maciv._tcp</string></array>
+<key>UIBackgroundModes</key><array><string>audio</string></array>
+</dict></plist>

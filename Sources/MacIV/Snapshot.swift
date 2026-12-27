@@ -20,7 +20,7 @@ enum Snapshot {
         return CGContext(data: &px, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                          bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
     }
-    static func write(_ i: CGImage, _ u: URL) { if let d = CGImageDestinationCreateWithURL(u as CFURL, UTType.png.identifier as CFString, 1, nil) { CGImageDestinationAddImage(d, i, nil); CGImageDestinationFinalize(d) } }
+    static func save(_ i: CGImage, _ u: URL) { i.write(u) }
 
     /// `--snapshot <cutscene> <folder> <seconds>...`
     static func run(_ a: [String]) {
@@ -32,7 +32,7 @@ enum Snapshot {
             let t = Double(x) ?? 0; guard let cam = s.camera(t) else { print("no camera"); continue }
             let w = 1280, h = 720, im = image(width: w, height: h, clear: Stage.clear) { e in
                 Renderer.shared.draw(e, frame: s.frameUniforms(cam, aspect: Float(w) / Float(h)), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }
-            if let im { write(im, URL(fileURLWithPath: a[1]).appendingPathComponent("\(c.name)_\(x).png")) }
+            if let im { save(im, URL(fileURLWithPath: a[1]).appendingPathComponent("\(c.name)_\(x).png")) }
         }
     }
 
@@ -45,7 +45,7 @@ enum Snapshot {
             guard let c = lib.cutscenes.first(where: { $0.id == id }) else { return }
             let s = Stage(c, assets); if !s.missing.isEmpty { print(id, "missing", s.missing) }
             for i in 0..<n { let t = c.file.duration * (Double(i) + 0.5) / Double(n); guard let cam = s.camera(t) else { continue }
-                if let im = ProcessInfo.processInfo.environment["HOUR"].flatMap({ h in s.city(t, cam, hour: Float(h) ?? 12, weather: .extraSunny) }).flatMap({ CityCheck.picture(SceneFrame(frame: FrameU(), items: s.actors(t), batches: s.batches(t), city: $0), wide, wide * 9 / 16) }) ?? image(width: wide, height: wide * 9 / 16, clear: Stage.clear, { e in Renderer.shared.draw(e, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }) { write(im, URL(fileURLWithPath: a[0]).appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "-"))_\(String(format: "%02d", i)).png")) } }
+                if let im = ProcessInfo.processInfo.environment["HOUR"].flatMap({ h in s.city(t, cam, hour: Float(h) ?? 12, weather: .extraSunny) }).flatMap({ CityCheck.picture(SceneFrame(frame: FrameU(), items: s.actors(t), batches: s.batches(t), city: $0), wide, wide * 9 / 16) }) ?? image(width: wide, height: wide * 9 / 16, clear: Stage.clear, { e in Renderer.shared.draw(e, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }) { save(im, URL(fileURLWithPath: a[0]).appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "-"))_\(String(format: "%02d", i)).png")) } }
         } }
     }
 
@@ -106,8 +106,8 @@ enum Snapshot {
         }
         let w = assets.world(c.episode); guard let o = w.object(a[1]) else { return }
         for g in assets.mapModel(o, c.episode).meshes { print("mesh", g.shader, g.textureName, g.diffuse != nil, "mode", g.u.mode, g.count / 3, "triangles") }
-        var t: String? = o.txd; while let x = t { if let f = w.files[x + ".wtd"], let r = Resource(f.load()) { for k in Models.textures(r).values where k.name.contains("mural") || k.name.contains("mny") { print(x, k.name, k.width, k.height); if let i = k.image() { write(i, URL(fileURLWithPath: a[2]).appendingPathComponent(k.name + ".png")) } } }; t = w.parent(x) }
-        if let f = w.files[o.name + ".wdr"], let r = Resource(f.load()) { for k in Models.embedded(r, 0).values { print("own", k.name); if let i = k.image() { write(i, URL(fileURLWithPath: a[2]).appendingPathComponent(k.name + ".png")) } } }
+        var t: String? = o.txd; while let x = t { if let f = w.files[x + ".wtd"], let r = Resource(f.load()) { for k in Models.textures(r).values where k.name.contains("mural") || k.name.contains("mny") { print(x, k.name, k.width, k.height); if let i = k.image() { save(i, URL(fileURLWithPath: a[2]).appendingPathComponent(k.name + ".png")) } } }; t = w.parent(x) }
+        if let f = w.files[o.name + ".wdr"], let r = Resource(f.load()) { for k in Models.embedded(r, 0).values { print("own", k.name); if let i = k.image() { save(i, URL(fileURLWithPath: a[2]).appendingPathComponent(k.name + ".png")) } } }
     }
 
     /// `--rest <cutscene> <model> <png>`: a character's head in its resting pose, front and side.
@@ -118,7 +118,7 @@ enum Snapshot {
         for (k, turn) in [Float(0), 1.2, .pi].enumerated() {
             let q = simd_quatf(angle: turn, axis: [0, 0, 1]), eye = SIMD3<Float>(p.x, p.y, p.z + 0.05) - q.act([0, 1, 0]) * 0.8
             var f = FrameU(); let cam = ViewCamera(eye: eye, rotation: q, fov: 35); f.viewProj = cam.viewProj(aspect: 1); f.eye = .init(eye, 1)
-            if let i = image(width: 700, height: 700, clear: (0.5, 0.5, 0.5), { Renderer.shared.draw($0, frame: f, lights: [], items: [SceneItem(model: g, world: matrix_identity_float4x4, pose: nil)], batches: []) }) { write(i, URL(fileURLWithPath: a[2] + "\(k).png")) }
+            if let i = image(width: 700, height: 700, clear: (0.5, 0.5, 0.5), { Renderer.shared.draw($0, frame: f, lights: [], items: [SceneItem(model: g, world: matrix_identity_float4x4, pose: nil)], batches: []) }) { save(i, URL(fileURLWithPath: a[2] + "\(k).png")) }
         }
     }
 
@@ -128,7 +128,7 @@ enum Snapshot {
         guard n.count == 6, let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root), let c = lib.cutscenes.first(where: { $0.id == a[0] }) else { return }
         let s = Stage(c, Assets(lib)), t = Double(a[1]) ?? 0, eye = SIMD3(n[0], n[1], n[2]), d = simd_normalize(SIMD3(n[3], n[4], n[5]) - eye)
         let cam = ViewCamera(eye: eye, rotation: simd_quatf(angle: atan2(-d.x, d.y), axis: [0, 0, 1]) * simd_quatf(angle: asin(d.z), axis: [1, 0, 0]), fov: 55)
-        if let i = image(width: 1280, height: 720, clear: Stage.clear, { Renderer.shared.draw($0, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }) { write(i, URL(fileURLWithPath: a[2])) }
+        if let i = image(width: 1280, height: 720, clear: Stage.clear, { Renderer.shared.draw($0, frame: s.frameUniforms(cam, aspect: 16 / 9), lights: s.lights(t), items: s.actors(t), batches: s.batches(t)) }) { save(i, URL(fileURLWithPath: a[2])) }
     }
 
     /// `--bench <cutscene>...`: time per frame at a full-screen size, split between the processor and the graphics chip.
