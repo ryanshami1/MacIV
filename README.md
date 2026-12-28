@@ -4,6 +4,8 @@
 
 <h1 align="center">MacIV</h1>
 
+<p align="center"><b>The easy way to explore GTA IV on your Mac</b></p>
+
 <p align="center"><a href="https://ryanshami1.github.io/MacIV/">Website</a> · <a href="https://github.com/ryanshami1/MacIV/releases/latest">Download</a></p>
 
 A native macOS cutscene player, file browser and mod installer for Grand Theft Auto IV and its two episodes. It opens your own install and lets you

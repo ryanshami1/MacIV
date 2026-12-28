@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MacIV</title>
+<title>MacIV: the easy way to explore GTA IV on your Mac</title>
 <meta name="description" content="Play Grand Theft Auto IV's cutscenes in 3D, open its files, and build your own scenes and missions on a Mac.">
-<meta property="og:title" content="MacIV">
+<meta property="og:title" content="MacIV: the easy way to explore GTA IV on your Mac">
 <meta property="og:description" content="Play Grand Theft Auto IV's cutscenes in 3D, open its files, and build your own scenes and missions on a Mac.">
 <meta property="og:image" content="https://ryanshami1.github.io/MacIV/intro.webp">
 <meta name="theme-color" content="#121214">
@@ -34,7 +34,8 @@ section + section { margin-top: 72px; }
 .js section.on { display: block; }
 .moved section.on { animation: slide .55s var(--ease); }
 @keyframes slide { from { transform: translateX(calc(var(--from, 1) * 140px)); opacity: 0; } }
-h1 { font-size: clamp(24px, 2.5vw, 34px); font-weight: 200; line-height: 1.25; max-width: 24em; margin-bottom: 26px; }
+h1 { font-size: clamp(24px, 2.5vw, 34px); font-weight: 200; line-height: 1.25; max-width: 24em; margin-bottom: 8px; }
+.intro { font-size: 17px; line-height: 1.45; max-width: 42em; margin-bottom: 26px; }
 h2 { font-size: clamp(24px, 2.5vw, 34px); font-weight: 200; line-height: 1.25; max-width: 24em; margin-bottom: 14px; }
 h3 { font-size: 22px; font-weight: 400; margin-bottom: 6px; }
 p { max-width: 38em; }
@@ -90,7 +91,8 @@ footer p { max-width: 60em; }
 </header>
 <main>
   <section id="start">
-    <h1>Watch Grand Theft Auto IV's cutscenes in 3D, open its files, and make your own scenes and missions. On a Mac, from your own copy of the game.</h1>
+    <h1>The easy way to explore GTA IV on your Mac.</h1>
+    <p class="intro">Watch its cutscenes in 3D, open its files, and make your own scenes and missions, from your own copy of the game.</p>
     <div class="tiles">
       <a class="tile big" style="--c:var(--panel)" href="#cutscenes"><img class="show" src="intro.webp" alt=""><img src="cutscene-b1.webp" alt=""><img src="cutscene-rp13.webp" alt=""><img src="cutscene-lilj2.webp" alt=""><span>cutscenes, drawn live by MacIV</span></a>
       <a class="tile wide" style="--c:var(--blue)" href="#cutscenes"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg><b>344</b><span>cutscenes</span></a>
