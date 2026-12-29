@@ -9,6 +9,7 @@ struct Script {
         let b = Blob(raw); guard raw.count > 24 else { return nil }; let n = b.int(4), m = b.u32(0); guard n > 0, 24 + n <= raw.count, m == 0x0E726373 || m == 0x0D524353 else { return nil }
         locked = m == 0x0E726373; head = raw.subdata(in: 0..<24); let c = raw.subdata(in: 24..<24 + n); code = [UInt8](locked ? key.decrypt(c) : c); rest = raw.subdata(in: (24 + n)..<raw.count)
     }
+    var bytes: [UInt8] { code }
     /// Every word in the code with where it stands.
     func words() -> [(at: Int, text: String)] { read().words }
     /// Every command it gives the game, with how many values go in and come back.
@@ -121,6 +122,9 @@ enum Play {
         var q = Quest(); q.title = ""; q.start = [a.x, a.y, a.z]; q.turn = turn; q.hour = 13; let t = Thing(kind: .car, model: c.choice.model, episode: "", x: o.x, y: o.y, z: o.z, turn: turn); q.things = [t]; return (q, t.id)
     }
     @MainActor static func open(car c: Garage.Car, _ files: [String: Data], _ lib: GameLibrary) async throws { try await open(.iv, lib, ["GTAIV_TRAINER": "1"]) { let (q, id) = try trial(c, lib); try prepare(sandbox: q, .iv, lib, drive: id, files: files) } }
+    /// A free walk through the city with changed weapons. As in the sandbox, there is one of every kind.
+    static func range(_ lib: GameLibrary) throws -> Quest { let roads = Roads(lib.archive("pc/data/cdimages/paths.img")); guard let l = roads.lane([904, -510, 16], within: 60) else { throw ViewerError("MacIV can't find a street to start on.") }; let k = roads.links[l.link], d = roads.along(l.link), a = roads.nodes[k.from].at + d * l.along + Roads.right(d) * 5 + [0, 0, 0.2]; var q = Quest(); q.title = ""; q.start = [a.x, a.y, a.z]; q.turn = atan2(-d.x, d.y); q.hour = 13; return q }
+    @MainActor static func open(armed files: [String: Data], _ lib: GameLibrary) async throws { try await open(.iv, lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: range(lib), .iv, lib, files: files) } }
     @MainActor static func open(_ q: Quest, _ lib: GameLibrary) async throws { try await open(.iv, lib) { try prepare(q, lib) } }
     @MainActor static func open(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary) async throws { try await open(e, lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: q, e, lib) } }
     /// The same with a spawn menu, physics gun and tool gun after Garry's Mod, and its people if that game is on this Mac.

@@ -5,7 +5,11 @@ import simd
 @MainActor final class RadarMap: ObservableObject {
     static let side = 12, tile: Double = 500, sea = Color(red: 0.36, green: 0.48, blue: 0.56)
     private let files: [String: FileEntry]; private var tiles: [Int: CGImage?] = [:], asked = Set<Int>(); @Published private(set) var whole: CGImage?; private var drawing = false
-    init(_ lib: GameLibrary) { files = lib.archive("pc/models/cdimages/radar.img") }
+    init(_ l: GameLibrary) { lib = l; files = l.archive("pc/models/cdimages/radar.img") }
+    private let lib: GameLibrary; @Published private(set) var art = GuideArt(); private var known = false; @Published private(set) var police: PoliceArt?; private var asking = false
+    func readPolice() { guard !asking else { return }; asking = true; let l = lib; Task { police = await Task.detached(priority: .userInitiated) { PoliceArt.read(l) }.value } }
+    /// The pictures for the missions and places, for the companion.
+    func readArt() { guard !known else { return }; known = true; let l = lib; Task { art = await Task.detached(priority: .userInitiated) { GuideArt.read(l) }.value } }
     nonisolated private static func picture(_ f: FileEntry?, _ size: Int) -> CGImage? { f.flatMap { Resource($0.load()) }.flatMap { Models.textures($0).values.first?.image(near: size) } }
     private func file(_ i: Int) -> FileEntry? { files[String(format: "radar%02d.wtd", i)] }
     /// A square of the map, or nil until it is read.

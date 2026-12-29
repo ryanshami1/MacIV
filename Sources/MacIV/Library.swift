@@ -164,7 +164,7 @@ final class GameLibrary: @unchecked Sendable {
     // MARK: models
 
     private func modelArchives(_ e: Episode) -> [String] {
-        (e == .iv ? [e] : [e, .iv]).flatMap { x in ["pc/anim/cutsprops.img", "pc/models/cdimages/componentpeds.img", "pc/models/cdimages/vehicles.img", "pc/models/cdimages/pedprops.img"].map { x.rawValue + $0 } }
+        (e == .iv ? [e] : [e, .iv]).flatMap { x in ["pc/anim/cutsprops.img", "pc/models/cdimages/componentpeds.img", "pc/models/cdimages/vehicles.img", "pc/models/cdimages/pedprops.img", "pc/models/cdimages/" + (x == .iv ? "weapons.img" : x == .tlad ? "weapons_e1.img" : "weapons_e2.img")].map { x.rawValue + $0 } }
     }
     func find(_ file: String, _ e: Episode) -> FileEntry? { for a in modelArchives(e) { if let f = archive(a)[file] { return f } }; return nil }
     func playerFile(_ file: String, _ e: Episode) -> FileEntry? { archive(e.rawValue + "pc/models/cdimages/playerped.rpf")[file] }

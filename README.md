@@ -17,7 +17,8 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
 - **make your own cutscenes** and save them as video
 - **look through the missions** of all three stories, watch their cutscenes and visit where they happen
 - **play a mission or cutscene in the real game**, and **build your own missions**, with Liberty Pro Max (see [Playing in the game](#playing-in-the-game))
-- **tune cars, dress the player and listen to the radio** (see [Cars, wardrobe and radio](#cars-wardrobe-and-radio))
+- **tune cars and weapons, dress the player and listen to the radio** (see [Cars, wardrobe and radio](#cars-wardrobe-and-radio))
+- **copy your saves and go back to them, look through Niko's phone, and watch TV, the comedy club and the cabaret** (see [Saves, phone and TV](#saves-phone-and-tv))
 - **find your car again**: the last one you drove stays on the game's map
 - **browse every archive** (IMG and RPF) and search all the files
 - **preview** models, textures, animations, sound banks, music and speech, text tables and data files
@@ -40,7 +41,7 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
 
 MacIV only reads the game until you turn on edit mode.
 
-**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Cars, wardrobe and radio](#cars-wardrobe-and-radio) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [Updates](#updates) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
+**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Cars, wardrobe and radio](#cars-wardrobe-and-radio) · [Saves, phone and TV](#saves-phone-and-tv) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [Updates](#updates) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
 
 ## Requirements
 
@@ -160,12 +161,29 @@ Scenes save by themselves in `~/Library/Application Support/MacIV/Scenes`. Your 
 
 ## Cars, wardrobe and radio
 
-- **Cars:** pick a car and set its top speed, power, brakes, grip, weight, steering, springs and ride height, or use a ready-made tuning. *Test drive* puts you in it in the real game (cars of the main game only). *Use all tuned cars in Liberty Pro Max* makes them drive like that in your own game too.
+- **Cars:** pick a car and set its top speed, power, brakes, grip, weight, steering, springs, ride height and how much damage it takes, or use a ready-made tuning. *Test drive* puts you in it in the real game (cars of the main game only). *Use all tuned cars in Liberty Pro Max* makes them drive like that in your own game too.
 - **Track my car:** the last car you drove stays on the game's map while you walk. It is on in every game opened from MacIV; the second box adds it to Liberty Pro Max itself (the main story only).
+- **Weapons:** change the damage, range, firing speed, magazine, ammunition, reloading, accuracy and push of every weapon in the three games. *Back to normal* undoes it. *Try it in the game* and *use all changed weapons in Liberty Pro Max* work as they do for cars.
+
 - **Wardrobe:** dress Niko, Johnny or Luis in the clothes from the game. They wear them in the sandbox, in your own scenes and when you play the sandbox in the game.
-- **Radio:** choose a station from your own game and keep listening on every page. It pauses when a cutscene or the game starts.
+- **Radio:** choose a station from your own game and keep listening on every page. It pauses when a cutscene or the game starts. Hosts and jingles come between the songs, and so do the game's adverts and Weazel News, which can't be skipped. The news follows your own story, as far as your newest save. Stations that are one long mix, such as The Beat 102.7 and Massive B, play without breaks.
+- **tw@:** sit down at an internet café. The desktop, the browser and all of the game's websites are laid out from your own game's files, in its own lettering, with its scripts, sounds and ringtone previews, and with the café's music. Click *WEB*, or click the address box and type an address. The emails and the news come from your newest save. Nothing you click changes the save, and nothing comes from the real internet.
 
 Your game's files stay as they are.
+
+## Saves, phone and TV
+
+- **Saves:** see each of your saved games with its date, progress, missions and money. Copy one, give the copy a name, and go back to it whenever you like. The save in that slot is copied first, so nothing gets lost. MacIV can also copy new saves by itself; it keeps the ten newest of those. Quit the game before you go back to a save.
+
+- **Change a save:** set your cash, open the islands, open the safehouses and mark missions as completed. Quit the game first; the save is copied before it is changed. If you open Alderney early, the game may close it again when the story opens Algonquin, until the story gets there.
+
+- **Phone:** Niko's phone with the game's own menus, letters, pictures and key tones. It shows the text messages, people and settings that are in your save. Choose *everything in the game* for every text, ringtone, theme and photo. Song names from ZiT! are left out. Click its keys, or use the arrow keys, Return, Escape and the mouse wheel. What you change on it isn't written to your save.
+
+- **TV:** CNT and Weazel from GTA IV and both episodes, almost two and a half hours in all, with a list of the programmes. Click a programme to jump to it.
+
+- **Live on stage:** Ricky Gervais, Katt Williams and Frankie Boyle at the Split Sides comedy club, and eight shows at the Perestroika cabaret. Watch one show or the whole evening.
+
+All of it comes from your own copy of the game.
 
 ## Playing in the game
 
@@ -201,6 +219,8 @@ i4 is MacIV for iPhone and iPad: each story as one long film that goes on where 
 2. Open i4 on the same Wi-Fi, pick your Mac and type the code.
 
 **While you play:** keep MacIV open with i4 turned on and play GTA IV in Liberty Pro Max. i4's page *companion* is then a second screen: a live map with you on it, your way so far, where you left your car and a marker of your own, and your money, story progress and stats from your newest save. Games started from MacIV also show the song in the car.
+
+The map has the people who give you missions and the shops and safehouses you have unlocked. Tap a person for their picture, who they are and what each of their missions is about. *lcpd* is the computer from the game's police cars: search the records by name and see which of the 30 most wanted you have dealt with.
 
 **Without your Mac:** everything you open stays on the device. On i4's page *offline* you can keep a whole story, the city, the radio or the voices for a trip, and a cutscene's own page has a button for just that one. *Offline mode* then uses only what is on the device. The city and GTA IV's cutscenes take about 8 GB.
 
@@ -278,6 +298,13 @@ Run these as `.build/release/MacIV <check>`. Folders must already exist.
 | `--mods <copy of the game> <folder>` | tries every kind of change on a copy, compares the results byte by byte, and refuses to touch the real install |
 | `--updates` | compares version numbers and asks GitHub once |
 | `--clip <folder>` | saves clips and photos, then opens the files to see what is in them |
+| `--web` | opens every page of the game's internet, runs their scripts and looks for each picture, link, email and sound |
+| `--radio` | checks the hosts, jingles, adverts and news on the radio |
+| `--guide` | checks the names, pictures and words of the companion's map and police computer |
+| `--saves` | copies, renames, changes and restores saves in a temporary folder, and checks that your own stay as they are |
+| `--weapons` | changes each weapon in a copy of the tables and checks that nothing else in them changes |
+| `--phone` | presses its way through the phone's menus with what is in your saves, and checks the texts, key tones, ringtones, themes and photos |
+| `--tv` | plays every TV channel, checks that sound and picture fit together, and looks for the shows on stage |
 | `--extras <folder>` | checks car tuning, clothes, radio and the car tracker, and takes pictures of the clothes |
 | `--sandbox <folder>` | places, moves and undoes things as the page does, and takes a photo |
 | `--crowd <folder>` | watches traffic and people in four neighbourhoods |

@@ -42,6 +42,10 @@ final class SoundNames: @unchecked Sendable {
         for u in Self.files(root, "game.dat16") { guard let d = try? Data(contentsOf: u), let t = Self.table(d) else { continue }
             for (n, a, l) in t.names where a >= 0 && l == 353 && a + l <= t.body.count && t.body[a] == 0 { let b = Blob(t.body.subdata(in: a..<(a + l))); cars[n.lowercased()] = [146, 18, 22, 26, 30, 210, 214, 218, 206].map { b.u32($0) } } }
     }
+    /// A named sound's bytes in the table, and the other sounds it is made of.
+    func entry(_ h: UInt32) -> Data? { body[h] }
+    func has(_ h: UInt32) -> Bool { body[h] != nil }
+    func parts(_ h: UInt32) -> [UInt32] { guard let d = body[h] else { return [] }; let b = Blob(d); var out: [UInt32] = [], o = 1; while o + 4 <= d.count { let v = b.u32(o); if v != h, body[v] != nil { out.append(v); o += 4 } else { o += 1 } }; return out }
     /// The recordings a named sound ends up playing.
     func waves(_ h: UInt32, _ depth: Int = 0) -> [UInt32] {
         guard depth < 5, let d = body[h], d.count >= 8 else { return [] }; let b = Blob(d); if b.u8(0) == 12 { return [b.u32(d.count - 4)] }

@@ -2,15 +2,15 @@ import Foundation
 
 /// How cars drive, from the game's handling table. A change is kept as a factor of the game's own number, and everything else in the table stays letter for letter.
 struct Tuning: Codable, Equatable {
-    enum Knob: String, Codable, CaseIterable, Identifiable { case speed, power, brakes, grip, weight, steering, springs, height
+    enum Knob: String, Codable, CaseIterable, Identifiable { case speed, power, brakes, grip, weight, steering, springs, height, dents, bullets, engine
         var id: String { rawValue }
         /// Columns of the table, counted from the name.
-        var columns: [Int] { switch self { case .speed: [11]; case .power: [9]; case .brakes: [12]; case .grip: [16, 17]; case .weight: [1]; case .steering: [15]; case .springs: [21]; case .height: [26] } }
-        var title: String { switch self { case .speed: "top speed"; case .power: "power"; case .brakes: "brakes"; case .grip: "grip"; case .weight: "weight"; case .steering: "steering"; case .springs: "springs"; case .height: "ride height" } }
-        var hint: String { switch self { case .speed: "Needs more power to get there."; case .power: "How hard the engine pulls."; case .brakes: "How quickly it stops."; case .grip: "Less makes it slide."; case .weight: "Heavy cars push others aside."; case .steering: "How far the wheels turn."; case .springs: "Stiff or soft."; case .height: "Low rider or monster truck." } }
+        var columns: [Int] { switch self { case .speed: [11]; case .power: [9]; case .brakes: [12]; case .grip: [16, 17]; case .weight: [1]; case .steering: [15]; case .springs: [21]; case .height: [26]; case .dents: [28, 30]; case .bullets: [29]; case .engine: [31] } }
+        var title: String { switch self { case .speed: "top speed"; case .power: "power"; case .brakes: "brakes"; case .grip: "grip"; case .weight: "weight"; case .steering: "steering"; case .springs: "springs"; case .height: "ride height"; case .dents: "crash damage"; case .bullets: "gun damage"; case .engine: "engine damage" } }
+        var hint: String { switch self { case .speed: "Needs more power to get there."; case .power: "How hard the engine pulls."; case .brakes: "How quickly it stops."; case .grip: "Less makes it slide."; case .weight: "Heavy cars push others aside."; case .steering: "How far the wheels turn."; case .springs: "Stiff or soft."; case .height: "Low rider or monster truck."; case .dents: "Low, and it hardly gets a dent."; case .bullets: "How much shots hurt it."; case .engine: "How soon the engine gives up." } }
         /// Ride height is added in metres; the others multiply.
         var adds: Bool { self == .height }
-        var range: ClosedRange<Double> { switch self { case .height: -0.15...0.3; case .steering: 0.5...1.7; case .springs: 0.4...2.5; case .speed: 0.3...3; default: 0.2...5 } }
+        var range: ClosedRange<Double> { switch self { case .height: -0.15...0.3; case .steering: 0.5...1.7; case .springs: 0.4...2.5; case .speed: 0.3...3; case .dents, .bullets, .engine: 0.05...5; default: 0.2...5 } }
         var usual: Double { adds ? 0 : 1 }
         func words(_ v: Double, _ own: Double) -> String { switch self { case .speed: "\(Int((v * own).rounded())) km/h"; case .weight: "\(Int((v * own).rounded()).formatted()) kg"; case .steering: "\(Int((v * own).rounded()))°"; case .height: v == 0 ? "standard" : String(format: "%+.0f cm", v * 100); default: "\(Int((v * 100).rounded())) %" } }
     }
@@ -19,7 +19,7 @@ struct Tuning: Codable, Equatable {
     var drive: Double?
     subscript(_ k: Knob) -> Double { get { knobs[k.rawValue] ?? k.usual } set { let v = newValue.isFinite ? min(k.range.upperBound, max(k.range.lowerBound, newValue)) : k.usual; knobs[k.rawValue] = abs(v - k.usual) < 0.004 ? nil : v } }
     var isEmpty: Bool { knobs.isEmpty && drive == nil }
-    static let presets: [(String, Tuning)] = [("race", .init(knobs: ["speed": 1.35, "power": 1.6, "brakes": 1.7, "grip": 1.35, "height": -0.04])), ("drift", .init(knobs: ["power": 1.7, "grip": 0.72, "steering": 1.45], drive: 0)), ("truck", .init(knobs: ["weight": 2.5, "power": 1.5, "height": 0.2, "springs": 1.5])), ("rocket", .init(knobs: ["speed": 3, "power": 4.5, "grip": 2, "brakes": 3]))]
+    static let presets: [(String, Tuning)] = [("race", .init(knobs: ["speed": 1.35, "power": 1.6, "brakes": 1.7, "grip": 1.35, "height": -0.04])), ("drift", .init(knobs: ["power": 1.7, "grip": 0.72, "steering": 1.45], drive: 0)), ("truck", .init(knobs: ["weight": 2.5, "power": 1.5, "height": 0.2, "springs": 1.5])), ("rocket", .init(knobs: ["speed": 3, "power": 4.5, "grip": 2, "brakes": 3])), ("tank", .init(knobs: ["weight": 3, "power": 2.2, "dents": 0.05, "bullets": 0.05, "engine": 0.05]))]
 }
 
 /// One handling table of the game, read so that single numbers can be changed.

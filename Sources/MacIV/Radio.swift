@@ -30,7 +30,11 @@ final class TrackReader: @unchecked Sendable {
 }
 
 struct Station: Identifiable, @unchecked Sendable { let id: String, title: String, about: String, songs: [Track], talk: [Track]
-    struct Track: Hashable, Sendable { let pack: String, file: String, name: String, title: String, artist: String, song: String, length: Double }
+    struct Track: Hashable, Sendable { let pack: String, file: String, name: String, title: String, artist: String, song: String, length: Double; var kind = Kind.show; var fixed: Bool { kind != .show } }
+    /// Adverts and the news are heard to the end.
+    enum Kind: Hashable, Sendable { case show, advert, news(Int) }
+    /// What plays in the breaks: only on the stations for which the game itself lists adverts. The mixes, the ambient stations and public radio have none.
+    var adverts: [Track] = [], news: [Track] = []
     private static let known: [String: (String, String)] = ["radio_afro_beat": ("if99", "international funk"), "radio_babylon": ("tuff gong", "reggae"), "radio_beat_95": ("the beat 102.7", "new york hip hop"), "radio_bobby_konders": ("massive b", "dancehall"), "radio_classical_ambient": ("the journey", "ambient"), "radio_dance_mix": ("electro-choc", "electro"), "radio_dance_rock": ("radio broker", "new rock"), "radio_fusion_fm": ("fusion fm", "jazz fusion"), "radio_hardcore": ("l.c.h.c.", "hardcore"), "radio_jazz_nation": ("jnr", "jazz"), "radio_k109_the_studio": ("k109 the studio", "disco"), "radio_lazlow": ("integrity 2.0", "talk"), "radio_liberty_rock": ("liberty rock radio", "classic rock"), "radio_ny_classics": ("the classics", "old hip hop"), "radio_plr": ("public liberty radio", "talk"), "radio_ramjamfm": ("ram jam fm", "reggae and dub"), "radio_san_juan_sounds": ("san juan sounds", "latin"), "radio_the_vibe": ("the vibe 98.8", "soul"), "radio_vcfm": ("vice city fm", "the eighties"), "radio_vladivostok": ("vladivostok fm", "eastern europe"), "radio_wktt": ("wktt", "talk"), "radio_meditation": ("self-actualization fm", "relaxing")]
     /// The game's own logo for each station, by the name of its picture.
     private static let marks = ["afro_beat": "if99", "babylon": "tuffgong", "beat_95": "beat", "bobby_konders": "massiveb", "classical_ambient": "thejourney", "dance_mix": "electrochoc", "dance_rock": "radiobroker", "fusion_fm": "fusion", "hardcore": "lchc", "jazz_nation": "jnr", "k109_the_studio": "k109", "lazlow": "integrity", "liberty_rock": "lrr", "meditation": "selfactualizationfm", "ny_classics": "theclassics", "plr": "plr", "ramjamfm": "ramjamfm", "san_juan_sounds": "sanjuan", "the_vibe": "thevibe", "vcfm": "vicecityfm", "vladivostok": "vladivostok", "wktt": "wktt"]
@@ -68,9 +72,20 @@ struct Station: Identifiable, @unchecked Sendable { let id: String, title: Strin
         "radio_vladivostok/play": ("kievelektro", "gulyaj, slavyane!! (ft. alyona vinnitskaya)"), "radio_jazz_nation/more": ("miles davis", "move"), "cryinforlove": ("ramp", "daylight"), "eightmaidenvoyage": ("global communication", "5:23"),
         "cosmogonicmyth": ("larry heard", "cosmology myth"), "orb": ("the orb", "a huge ever growing pulsating brain that rules from the centre of the ultraworld"), "radio_dance_rock/onandon": ("the pistolas", "take it with a kiss"), "radio_liberty_rock/cocaine": ("steve marriott", "cocaine"),
     ]
+    private static let selling: Set<String> = ["afro_beat", "babylon", "dance_rock", "fusion_fm", "hardcore", "jazz_nation", "k109_the_studio", "lazlow", "liberty_rock", "san_juan_sounds", "the_vibe", "vcfm", "vladivostok", "wktt"]
+    /// The adverts and the bulletins of Weazel News, of which 49 and 50 are empty. A few adverts are in Russian or Spanish and belong to one station; a few more are in the folder, but the game never plays them.
+    private static func breaks(_ lib: GameLibrary, _ banks: [UInt32: String]) -> (adverts: [Track], news: [Track]) {
+        func read(_ p: String, _ make: (String, String, Double) -> Track?) -> [Track] { lib.table(p).compactMap { k, e in guard let i = SoundTrack.info(e), i.duration > 1 else { return nil }; return make(k, (k.hasPrefix("#") ? UInt32(k.dropFirst()).flatMap { banks[$0] } ?? k : k).lowercased(), i.duration) }.sorted { $0.name < $1.name } }
+        let a = "pc/audio/sfx/radio_adverts.rpf", n = "pc/audio/sfx/radio_news.rpf"
+        return (read(a) { k, w, l in guard w.hasPrefix("ad"), let i = Int(w.dropFirst(2).prefix(3)), ![52, 76, 85, 86].contains(i) else { return nil }; return Track(pack: a, file: k, name: w, title: "advert", artist: "", song: "advert", length: l, kind: .advert) },
+                read(n) { k, w, l in guard w.hasPrefix("news_"), let i = Int(w.dropFirst(5)), (1...70).contains(i), i != 49, i != 50 else { return nil }; return Track(pack: n, file: k, name: w, title: "weazel news", artist: "", song: "weazel news", length: l, kind: .news(i)) })
+    }
+    /// The bulletins each mission's script releases once it is passed. Those from 51 on belong to no mission and can be heard at any time.
+    private static let released: [String: [Int]] = ["roman1": [1], "roman2": [2], "roman4": [3], "vlad1": [4], "vlad2": [5], "roman6": [6], "roman7": [7], "vlad3": [8], "vlad4": [9], "faustin3": [10], "faustin5": [11], "faustin6": [12], "roman9": [13], "elizabeta2": [15], "brucie1": [16], "roman11": [17], "francis1": [18], "brucie3b": [19], "brucie5p": [20], "francis2b": [21], "dwayne1": [22], "playboy3": [23], "dwayne3": [24], "packie1": [25], "cia4": [26], "packie3": [27], "derrick1": [28], "gerry1": [29], "derrick3": [30], "ray5": [31], "francis5": [32, 33], "ray6": [34], "gerry3b": [35], "gerry5": [36], "bell2": [37], "jimmy1": [38], "jimmy2": [39], "jimmy3": [41], "gambetti1": [42], "finale1c": [43, 44], "finale2": [45, 46, 48]]
+    static func stories(_ passed: [String]) -> Set<Int> { Set(passed.flatMap { released[$0.lowercased()] ?? [] }) }
     /// Everything the game's folders hold, as stations. Adverts, news and weather belong to all of them.
     static func all(_ lib: GameLibrary) -> [Station] {
-        var out: [Station] = []; let banks = SoundNames.banks(lib.root); var spotted: [String: String] = [:], singer: [String: (String, String)] = [:]
+        var out: [Station] = []; let banks = SoundNames.banks(lib.root), extra = breaks(lib, banks); var spotted: [String: String] = [:], singer: [String: (String, String)] = [:]
         // The game's text names artist and song for every track that a phone call can look up. Where two songs share a name, only the name is sure.
         for e in Episode.allCases { if let g = GameText(lib.root.appendingPathComponent(e.rawValue + "common/text/american.gxt")) { for t in g.tableNames { for v in g.lines(t).values.sorted() { guard let (who, song) = Live.song(v) else { continue }; let k = plain(song), full = "\(who), \(song)"; spotted[k] = spotted[k] == nil || spotted[k].map(plain) == plain(full) ? full : song; singer[full] = (who, song) } } } }
         for f in ["pc/audio/sfx", "TLAD/pc/audio/sfx", "TBoGT/pc/audio/sfx"] { for p in ((try? FileManager.default.contentsOfDirectory(atPath: lib.root.path + "/" + f)) ?? []).sorted() where p.lowercased().hasSuffix(".rpf") && p.lowercased().contains("radio") {
@@ -81,7 +96,8 @@ struct Station: Identifiable, @unchecked Sendable { let id: String, title: Strin
                 let own = n.hasPrefix("#") || i.duration > 1200 ? "" : Shelf.plain(n), title = found ?? (n.hasPrefix("#") ? "" : Shelf.plain(n)), split = found.flatMap { singer[$0] } ?? (named[id + "/" + w] ?? named[w])
                 let t = Track(pack: f + "/" + p, file: k, name: n, title: title, artist: split?.0 ?? "", song: split?.1 ?? found ?? own, length: i.duration); if chat { talk.append(t) } else { songs.append(t) } }
             if songs.isEmpty { songs = talk; talk = [] }; guard !songs.isEmpty else { continue }
-            let k = known[id] ?? (id.replacingOccurrences(of: "ep1_", with: "").replacingOccurrences(of: "ep2_", with: "").replacingOccurrences(of: "radio_", with: "").replacingOccurrences(of: "_", with: " "), f.hasPrefix("TLAD") ? "the lost and damned" : f.hasPrefix("TBoGT") ? "gay tony" : ""); out.append(Station(id: f + "/" + id, title: k.0, about: k.1, songs: songs.sorted { $0.name < $1.name }, talk: talk.sorted { $0.name < $1.name })) } }
+            let k = known[id] ?? (id.replacingOccurrences(of: "ep1_", with: "").replacingOccurrences(of: "ep2_", with: "").replacingOccurrences(of: "radio_", with: "").replacingOccurrences(of: "_", with: " "), f.hasPrefix("TLAD") ? "the lost and damned" : f.hasPrefix("TBoGT") ? "gay tony" : ""); out.append(Station(id: f + "/" + id, title: k.0, about: k.1, songs: songs.sorted { $0.name < $1.name }, talk: talk.sorted { $0.name < $1.name })); let own = id.replacingOccurrences(of: "radio_", with: "")
+            if f == "pc/audio/sfx", selling.contains(own) { out[out.count - 1].adverts = extra.adverts.filter { (own == "vladivostok" || !$0.name.contains("russian")) && (own == "san_juan_sounds" || !$0.name.contains("spanish")) }; out[out.count - 1].news = extra.news } } }
         return out.sorted { $0.title < $1.title }
     }
     static func plain(_ s: String) -> String { String(s.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isASCII && ($0.isLetter || $0.isNumber) }) }
@@ -90,8 +106,8 @@ struct Station: Identifiable, @unchecked Sendable { let id: String, title: Strin
 /// Plays a station: songs in a mixed order, with a word from the station in between.
 @MainActor final class Radio: ObservableObject {
     @Published private(set) var stations: [Station] = []; @Published private(set) var on: Station?; @Published private(set) var now: Station.Track?; @Published private(set) var time = 0.0; @Published private(set) var paused = false; @Published private(set) var stuck = false
-    @Published var volume: Float = 0.8 { didSet { engine.mainMixerNode.outputVolume = volume } }
-    private let engine = AVAudioEngine(), node = AVAudioPlayerNode(), format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!; private var ready = false, turn = 0, lib: GameLibrary?, timer: Timer?, watch: NSObjectProtocol?
+    @Published var volume: Float = 0.8 { didSet { voice.volume = volume } }
+    private let voice = Voice(); private var turn = 0, lib: GameLibrary?, timer: Timer?
     private let work = DispatchQueue(label: "radio", qos: .userInitiated)
     /// What is queued: the track, where in it, and when it is heard, counted in frames played.
     private struct Part { let track: Station.Track, from: Double, at: Double, length: Double }; private var parts: [Part] = [], queued = 0.0, reader: TrackReader?, track: Station.Track?, spot = 0, order: [Station.Track] = [], filling = false, base = 0.0, past: [Station.Track] = []
@@ -104,42 +120,67 @@ struct Station: Identifiable, @unchecked Sendable { let id: String, title: Strin
             // For tests: opens a station by itself, without a sound.
             let a = CommandLine.arguments; if a.contains("--mute") { volume = 0 }; if let i = a.firstIndex(of: "--station"), i + 1 < a.count, let x = s.first(where: { $0.title == a[i + 1] }) { tune(x); open = true } }; let p = await Task.detached(priority: .utility) { Station.logos(l) }.value; if lib === l { logos = p } } }
     func tune(_ s: Station) {
-        stop(); on = s; order = Self.order(s); start(); let t = turn; next(joining: true); fill(t); node.play()
+        stop(); on = s; order = plan(s); start(); let t = turn; next(joining: true); fill(t); voice.set(true)
+        if !s.news.isEmpty, let ask { Task { if let p = await Task.detached(priority: .utility, operation: ask).value, p != passed { passed = p; if t == turn, on != nil { order = plan(s) } } } }
         timer = .scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
     }
-    static func order(_ s: Station) -> [Station.Track] { var talk = s.talk.shuffled(), out: [Station.Track] = []; for t in s.songs.shuffled() { out.append(t); if !talk.isEmpty, Bool.random() { out.append(talk.removeLast()) } }; return out }
+    /// The missions passed in the newest save, which decide what the news can already tell. Kept, so that the radio also knows them away from the Mac.
+    var passed: [String] = (UserDefaults.standard.stringArray(forKey: "newsPassed") ?? []) { didSet { if passed != oldValue { UserDefaults.standard.set(passed, forKey: "newsPassed") } } }
+    /// Asks for them again whenever a station with news is tuned in.
+    var ask: (@Sendable () -> [String]?)?
+    private var told: Set<Int> = [], sold: [Station.Track] = [], breaks = 0
+    private func plan(_ s: Station) -> [Station.Track] { Self.order(s) { self.pause(for: s) } }
+    /// A break: one or two adverts, and every other time the news.
+    private func pause(for s: Station) -> [Station.Track] {
+        var out: [Station.Track] = []; breaks += 1; for _ in 0..<(breaks % 2 == 0 ? 1 : 2) { if sold.isEmpty || !s.adverts.contains(sold[sold.count - 1]) { sold = s.adverts.shuffled() }; if let a = sold.popLast() { out.append(a) } }
+        if breaks % 2 == 0, let n = Self.bulletin(s.news, passed, told), case .news(let i) = n.kind { told.insert(i); out.append(n) }; return out
+    }
+    /// The newest story that has not been told yet; then the ones that belong to no mission; then all of them again.
+    static func bulletin(_ news: [Station.Track], _ passed: [String], _ told: Set<Int>) -> Station.Track? {
+        func number(_ t: Station.Track) -> Int { if case .news(let i) = t.kind { return i }; return 0 }; let s = Station.stories(passed), open = news.filter { s.contains(number($0)) || number($0) > 50 }, new = open.filter { !told.contains(number($0)) }
+        return new.filter { number($0) <= 50 }.max { number($0) < number($1) } ?? new.randomElement() ?? open.randomElement()
+    }
+    /// Song, a word from the host, song, then a break. Talk stations have a break after every show.
+    static func order(_ s: Station, _ pause: () -> [Station.Track]) -> [Station.Track] { var talk = s.talk.shuffled(), out: [Station.Track] = []; let every = s.songs.count < 7 ? 1 : 2; for (i, t) in s.songs.shuffled().enumerated() { out.append(t); if !talk.isEmpty, every == 1 || i % 2 == 0 { out.append(talk.removeLast()) }; if !s.adverts.isEmpty, i % every == every - 1 { out += pause() } }; return out }
+    /// While an advert or the news is on, there is no way past it.
+    var held: Bool { now?.fixed == true }
+    private func remember(_ t: Station.Track) { if !t.fixed { past.append(t); if past.count > 30 { past.removeFirst() } } }
     private func start() {
-        if !ready { engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format); ready = true; engine.mainMixerNode.outputVolume = volume
-            watch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let self, let s = self.on, !self.paused else { return }; self.tune(s) } } }
-        do { try engine.start(); stuck = false } catch { stuck = true }
+        voice.tune(48000); voice.volume = volume; stuck = !voice.start()
     }
     /// The next recording; joining a station lands somewhere in the middle, as with a real radio.
-    private func next(joining: Bool = false) { guard let s = on else { return }; reader = nil; for _ in 0..<4 { if order.isEmpty { order = Self.order(s) }; guard !order.isEmpty else { return }; let t = order.removeFirst(); if let e = lib?.table(t.pack)[t.file], let r = TrackReader(e, name: t.name) { reader = r; track = t; spot = joining || t.length > 1200 ? Int(Double(r.frames) * .random(in: 0...0.7)) : 0; return } } }
+    private func next(joining: Bool = false) { guard let s = on else { return }; reader = nil; for _ in 0..<4 { if order.isEmpty { order = plan(s) }; guard !order.isEmpty else { return }; let t = order.removeFirst(); if let e = lib?.table(t.pack)[t.file], let r = TrackReader(e, name: t.name) { reader = r; track = t; spot = joining || t.length > 1200 ? Int(Double(r.frames) * .random(in: 0...0.7)) : 0; return } } }
     private func fill(_ t: Int) {
-        guard t == turn, !filling, queued - played < 6 else { return }; if let r = reader, spot >= r.frames { next() }; guard let r = reader, let track else { return }; filling = true; let from = spot, n = Int(r.rate * 2), format = format; spot += n
-        work.async { let x = r.read(from, n + 1); let frames = min(n, x.left.count), out = Int(Double(frames) * 48000 / r.rate); let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(max(1, out)))!; b.frameLength = AVAudioFrameCount(out); let step = r.rate / 48000; var top: Float = 0
-            for (c, y) in [x.left, x.right].enumerated() { let d = b.floatChannelData![c]; for i in 0..<out { let k = Double(i) * step, j = Int(k), f = Float(k - Double(j)); d[i] = j + 1 < y.count ? y[j] + (y[j + 1] - y[j]) * f : y[min(j, y.count - 1)]; top = max(top, abs(d[i])) } }
-            let peak = top; nonisolated(unsafe) let buffer = b
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.filling = false; guard t == self.turn else { return }; if out > 0 { self.peak = peak; self.node.scheduleBuffer(buffer, completionHandler: nil); self.parts.append(Part(track: track, from: Double(from) / r.rate, at: self.queued, length: Double(out) / 48000)); self.queued += Double(out) / 48000 }; self.fill(t) } } }
+        guard t == turn, !filling, queued - played < 6 else { return }; if let r = reader, spot >= r.frames { next() }; guard let r = reader, let track else { return }; filling = true; let from = spot, n = Int(r.rate * 2); spot += n
+        work.async { let x = r.read(from, n + 1); let frames = min(n, x.left.count), out = Int(Double(frames) * 48000 / r.rate); let step = r.rate / 48000; var top: Float = 0
+            let both = [x.left, x.right].map { y -> [Float] in var d = [Float](repeating: 0, count: out); for i in 0..<out { let k = Double(i) * step, j = Int(k), f = Float(k - Double(j)); d[i] = max(-1, min(1, j + 1 < y.count ? y[j] + (y[j + 1] - y[j]) * f : y[min(j, y.count - 1)])); top = max(top, abs(d[i])) }; return d }
+            let peak = top
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.filling = false; guard t == self.turn else { return }; if out > 0 { self.peak = peak; self.voice.add(both[0], both[1]); self.parts.append(Part(track: track, from: Double(from) / r.rate, at: self.queued, length: Double(out) / 48000)); self.queued += Double(out) / 48000 }; self.fill(t) } } }
     }
-    private var played: Double { guard let t = node.lastRenderTime, let p = node.playerTime(forNodeTime: t) else { return base }; return max(base, Double(p.sampleTime) / p.sampleRate) }
-    private func tick() { guard on != nil, !paused else { return }; let p = played; base = p; while parts.count > 1, parts[0].at + parts[0].length < p { parts.removeFirst() }; if let q = parts.first { if let n = now, n != q.track { past.append(n); if past.count > 30 { past.removeFirst() } }; now = q.track; time = q.from + max(0, min(q.length, p - q.at)) }; fill(turn) }
+    private var played: Double { max(base, Double(voice.taken) / 48000) }
+    private func tick() { guard on != nil, !paused else { return }; let p = played; base = p; while parts.count > 1, parts[0].at + parts[0].length < p { parts.removeFirst() }; if let q = parts.first { if let n = now, n != q.track { remember(n) }; now = q.track; time = q.from + max(0, min(q.length, p - q.at)) }; fill(turn) }
     /// Somewhere else in what is on now.
-    func seek(_ t: Double) { if let n = now { jump(n, t) } }
+    func seek(_ t: Double) { if !held, let n = now { jump(n, t) } }
     /// Back to the start, or to the one before when it has only just begun.
-    func back() { guard let n = now else { return }; if time > 4 || past.isEmpty { jump(n, 0) } else { let p = past.removeLast(); order.insert(n, at: 0); jump(p, 0) } }
+    func back() { guard !held, let n = now else { return }; if time > 4 || past.isEmpty { jump(n, 0) } else { let p = past.removeLast(); order.insert(n, at: 0); jump(p, 0) } }
     /// Straight to one of the next.
-    func go(_ t: Station.Track) { if let n = now { past.append(n) }; if let k = order.firstIndex(of: t) { order.removeFirst(k + 1) }; jump(t, 0) }
+    /// A break on the way there is still heard first.
+    func go(_ t: Station.Track) {
+        guard !held else { return }; var due = [track].compactMap { $0 }.filter { $0.fixed && $0 != now }; if let k = order.firstIndex(of: t) { due += order[..<k].filter(\.fixed); order.removeFirst(k + 1) }
+        if due.isEmpty { if let n = now { remember(n) }; jump(t, 0) } else { track = nil; order.insert(contentsOf: due + [t], at: 0); skip() }
+    }
     private func jump(_ t: Station.Track, _ at: Double) {
         guard on != nil else { return }; if track != t { if let e = lib?.table(t.pack)[t.file], let r = TrackReader(e, name: t.name) { if let q = track, q != now { order.insert(q, at: 0) }; reader = r; track = t } else { return } }
-        guard let r = reader else { return }; turn += 1; node.stop(); parts = []; queued = 0; base = 0; filling = false; spot = max(0, min(r.frames - 1, Int(at * r.rate))); now = t; time = at; fill(turn); if !paused { node.play() }
+        guard let r = reader else { return }; turn += 1; voice.set(false); voice.clear(); parts = []; queued = 0; base = 0; filling = false; spot = max(0, min(r.frames - 1, Int(at * r.rate))); now = t; time = at; fill(turn); if !paused { voice.set(true) }
     }
-    /// The songs that follow, without the talk in between.
-    var upcoming: [Station.Track] { guard let s = on else { return [] }; let l = (track.map { $0 == now ? [] : [$0] } ?? []) + order; return Array(l.filter { s.songs.contains($0) }.prefix(5)) }
+    /// What a clip without a song is called on screen.
+    static func called(_ t: Station.Track, _ s: Station) -> String { t.fixed || s.songs.contains(t) ? (t.song.isEmpty ? s.title : t.song) : t.name.lowercased().hasPrefix("id") ? "station jingle" : "the host" }
+    /// What follows: songs, the host and jingles. Breaks come by surprise.
+    var upcoming: [Station.Track] { guard let s = on else { return [] }; let l = (track.map { $0 == now ? [] : [$0] } ?? []) + order; return Array(l.filter { !$0.fixed }.prefix(6)) }
     /// Drops what is queued and goes on with the next recording.
-    func skip() { guard on != nil else { return }; if let n = now { past.append(n) }; if let q = track, q != now { order.insert(q, at: 0) }; turn += 1; node.stop(); parts = []; queued = 0; base = 0; filling = false; next(); if let r = reader, r.frames > 0 { now = track; time = Double(spot) / r.rate }; fill(turn); if !paused { node.play() } }
-    func pause(_ p: Bool) { guard on != nil, p != paused else { return }; paused = p; if p { node.pause() } else { if !engine.isRunning { start() }; node.play() } }
-    func stop() { turn += 1; timer?.invalidate(); timer = nil; if ready { node.stop(); engine.pause() }; on = nil; now = nil; reader = nil; track = nil; parts = []; order = []; past = []; queued = 0; base = 0; time = 0; paused = false; filling = false }
+    func skip() { guard on != nil, !held else { return }; if let n = now { remember(n) }; if let q = track, q != now { order.insert(q, at: 0) }; turn += 1; voice.set(false); voice.clear(); parts = []; queued = 0; base = 0; filling = false; next(); if let r = reader, r.frames > 0 { now = track; time = Double(spot) / r.rate }; fill(turn); if !paused { voice.set(true) } }
+    func pause(_ p: Bool) { guard on != nil, p != paused else { return }; paused = p; if p { voice.stop() } else { start(); voice.set(true) } }
+    func stop() { turn += 1; timer?.invalidate(); timer = nil; voice.stop(); voice.clear(); on = nil; now = nil; reader = nil; track = nil; parts = []; order = []; past = []; queued = 0; base = 0; time = 0; paused = false; filling = false }
 }
 
 struct RadioView: View {
@@ -157,8 +198,8 @@ struct RadioView: View {
 private struct NowPlaying: View {
     @ObservedObject var radio: Radio; let station: Station, color: Color
     private var song: Station.Track? { radio.now.flatMap { station.songs.contains($0) ? $0 : nil } }
-    private var name: String { radio.stuck ? "no sound output" : radio.now == nil ? "tuning in" : song.map { $0.song.isEmpty ? station.title : $0.song } ?? station.title }
-    private var who: String { radio.now == nil || radio.stuck ? station.title : song == nil ? "a word from the station" : song!.artist.isEmpty ? station.title : song!.artist }
+    private var name: String { radio.stuck ? "no sound output" : radio.now == nil ? "tuning in" : Radio.called(radio.now!, station) }
+    private var who: String { radio.now == nil || radio.stuck ? station.title : radio.held ? "on " + station.title : song == nil ? "a word from the station" : song!.artist.isEmpty ? station.title : song!.artist }
     var body: some View {
         GeometryReader { g in let wide = g.size.width > g.size.height * 1.15, side = Self.side(g.size, wide)
             if wide { HStack(alignment: .top, spacing: 28) { cover(side); ScrollView { rest }.scrollIndicators(.never) }.padding(.horizontal, 28) }
@@ -173,19 +214,19 @@ private struct NowPlaying: View {
     private var rest: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) { Text(name).font(.system(size: 38, weight: .thin)).lineLimit(3).fixedSize(horizontal: false, vertical: true); Text(who).font(.plain(18)).foregroundStyle(Metro.dim).lineLimit(2) }
-            VStack(spacing: 2) { let long = radio.now?.length ?? 0; Scrub(value: min(radio.time, long), total: max(1, long)) { radio.seek($0) }; HStack { Text(radio.time.clock); Spacer(); Text(long.clock) }.font(.plain(12)).monospacedDigit().foregroundStyle(Metro.dim) }
-            HStack(spacing: 18) { Round(icon: "backward.end.fill", size: 48, help: "back") { radio.back() }; Round(icon: radio.paused ? "play.fill" : "pause.fill", size: 68, on: true, help: radio.paused ? "go on" : "pause") { radio.pause(!radio.paused) }; Round(icon: "forward.end.fill", size: 48, help: "next") { radio.skip() }; Spacer(minLength: 0); Round(icon: "stop.fill", size: 40, help: "radio off") { radio.open = false; radio.stop() }; Round(icon: "square.grid.2x2", size: 40, help: "all stations") { radio.open = false } }
+            VStack(spacing: 2) { let long = radio.now?.length ?? 0; Scrub(value: min(radio.time, long), total: max(1, long)) { radio.seek($0) }.disabled(radio.held).opacity(radio.held ? 0.4 : 1); HStack { Text(radio.time.clock); Spacer(); Text(long.clock) }.font(.plain(12)).monospacedDigit().foregroundStyle(Metro.dim) }
+            HStack(spacing: 18) { Round(icon: "backward.end.fill", size: 48, help: "back") { radio.back() }.disabled(radio.held).opacity(radio.held ? 0.3 : 1); Round(icon: radio.paused ? "play.fill" : "pause.fill", size: 68, on: true, help: radio.paused ? "go on" : "pause") { radio.pause(!radio.paused) }; Round(icon: "forward.end.fill", size: 48, help: "next") { radio.skip() }.disabled(radio.held).opacity(radio.held ? 0.3 : 1); Spacer(minLength: 0); Round(icon: "stop.fill", size: 40, help: "radio off") { radio.open = false; radio.stop() }; Round(icon: "square.grid.2x2", size: 40, help: "all stations") { radio.open = false } }
             HStack(spacing: 10) { Image(systemName: "speaker.wave.2").font(.system(size: 13)); Scrub(value: Double(radio.volume), total: 1) { radio.volume = Float($0) }.accessibilityLabel("volume") }
-            let l = radio.upcoming; if !l.isEmpty { VStack(alignment: .leading, spacing: 0) { Text("next").font(.light(20)).padding(.bottom, 4); ForEach(l, id: \.self) { t in Row(title: t.song.isEmpty ? station.title : t.song, detail: (t.artist.isEmpty ? "" : t.artist + "  ") + t.length.clock, on: false) { radio.go(t) } } } }
+            let l = radio.upcoming; if !l.isEmpty { VStack(alignment: .leading, spacing: 0) { Text("next").font(.light(20)).padding(.bottom, 4); ForEach(l, id: \.self) { t in Row(title: Radio.called(t, station), detail: (t.artist.isEmpty ? "" : t.artist + "  ") + t.length.clock, on: false) { radio.go(t) } } }.disabled(radio.held).opacity(radio.held ? 0.4 : 1) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 /// What is on, along the bottom of every page.
 struct RadioBar: View { @EnvironmentObject var model: AppModel; @ObservedObject var radio: Radio
-    private func name(_ s: Station) -> String { radio.stuck ? "no sound output" : radio.now.map { $0.song.isEmpty ? s.title : $0.song } ?? "tuning in" }
+    private func name(_ s: Station) -> String { radio.stuck ? "no sound output" : radio.now.map { Radio.called($0, s) } ?? "tuning in" }
     private func who(_ s: Station) -> String { guard let n = radio.now, !radio.stuck, !n.artist.isEmpty else { return s.title }; return n.artist + ", " + s.title }
     var body: some View { if let s = radio.on, !(model.page == .radio && radio.open) { HStack(spacing: 12) {
-        Round(icon: radio.paused ? "play.fill" : "pause.fill", size: 30, help: radio.paused ? "go on" : "pause") { radio.pause(!radio.paused) }; Round(icon: "forward.fill", size: 30, help: "next on this station") { radio.skip() }
+        Round(icon: radio.paused ? "play.fill" : "pause.fill", size: 30, help: radio.paused ? "go on" : "pause") { radio.pause(!radio.paused) }; Round(icon: "forward.fill", size: 30, help: "next on this station") { radio.skip() }.disabled(radio.held).opacity(radio.held ? 0.3 : 1)
         Button { radio.open = true; model.page = .radio } label: { VStack(alignment: .leading, spacing: 1) { Text(name(s)).font(.plain(14)).lineLimit(1); Text(who(s)).font(.plain(11)).lineLimit(1).opacity(0.8) }.contentShape(Rectangle()) }.buttonStyle(Press()).accessibilityHint("opens what is playing").layoutPriority(1); Spacer(minLength: 8)
         if let n = radio.now { Text(radio.time.clock + " / " + n.length.clock).font(.plain(11)).monospacedDigit().lineLimit(1).fixedSize().opacity(0.8) }
         #if os(macOS)

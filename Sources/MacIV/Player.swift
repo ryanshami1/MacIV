@@ -156,6 +156,8 @@ import simd
         let cam = orbit.view; var f = FrameU(); f.viewProj = cam.viewProj(aspect: aspect, near: max(0.005, orbit.distance * 0.01), far: orbit.distance * 60); f.eye = .init(cam.eye, 1)
         f.ambientTop = .init(0.75, 0.77, 0.8, 0); f.ambientBottom = .init(0.45, 0.43, 0.42, 0); let k = cam.rotation.act(simd_normalize([0.5, -1, 0.7])); f.keyDir = .init(k, 0)
         let pose = clip.flatMap { c in model.skeleton?.pose([c], time) }; var world = matrix_identity_float4x4
+        // Weapons and other loose things keep the spot their maker had them at in their first bone, often metres away.
+        if pose == nil, let b = model.skeleton?.bind.first, model.wheelBones.isEmpty, !model.meshes.contains(where: \.skinned) { world.columns.3 = .init(-Self.spot(b), 1) }
         if let pose { let now = Self.spot(pose[hip]); world.columns.3 = .init(home - simd_select(middle, now, SIMD3<Int32>(travels.x ? -1 : 0, travels.y ? -1 : 0, travels.z ? -1 : 0)), 1) }
         return SceneFrame(frame: f, items: [SceneItem(model: model, world: world, pose: pose)])
     }

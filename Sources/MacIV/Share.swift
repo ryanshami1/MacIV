@@ -54,7 +54,7 @@ private final class Desk: @unchecked Sendable {
     static func list(_ root: URL) -> [Wire.File] {
         let loose: Set<String> = ["ide", "ipl", "wpl", "dat", "dat15", "dat16", "zon"]; var out: [Wire.File] = []
         for p in FileManager.default.enumerator(atPath: root.path)?.compactMap({ $0 as? String }) ?? [] {
-            let l = p.lowercased(), e = (l as NSString).pathExtension; guard e == "img" || e == "rpf" || l == "gtaiv.exe" || l.hasSuffix("common/text/american.gxt") || l.hasSuffix("textures/radio_hud_colored.wtd") || l.hasSuffix("textures/radio_hud_colored_eflc.wtd") || (loose.contains(e) && (l.contains("common/") || l.contains("pc/"))) else { continue }
+            let l = p.lowercased(), e = (l as NSString).pathExtension; guard e == "img" || e == "rpf" || l == "gtaiv.exe" || l.hasSuffix("common/text/american.gxt") || l.hasSuffix("textures/radio_hud_colored.wtd") || ["blips", "loadingscreens", "pdbstory", "policecomputer", "policedb", "pdbmostwantedeast", "pdbmostwantedmh", "pdbmostwantednj"].contains(where: { l == "pc/textures/\($0).wtd" }) || l.hasSuffix("textures/radio_hud_colored_eflc.wtd") || (loose.contains(e) && (l.contains("common/") || l.contains("pc/"))) else { continue }
             if l.hasPrefix(".maciv-") || l.hasPrefix("movies/") || l.contains("/movies/") { continue }; if let s = look(root.appendingPathComponent(p)) { out.append(.init(path: p, size: s.size, stamp: s.stamp)) }
         }
         return out.sorted { $0.path < $1.path }

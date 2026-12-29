@@ -51,6 +51,7 @@ A few characters jump for a single frame in the game's own data, for example in 
 - It only gets files while it is open on the screen.
 - A cutscene waits until the city around it is there. The first time in a new part of the city that can be over 300 MB, so it takes a while on slow Wi-Fi; after that it is on the device.
 - The companion's place comes from Liberty Pro Max's log, which has a new one only every few seconds; in between the map glides. Money and stats are as of the last save, and only GTA IV's saves are read, not the episodes'. A marker on the phone isn't set in the game.
+- The missions, unlocked places and most wanted on the companion are read from saves of the complete edition's GTA IV story. The map shows where a person usually waits; the game decides when they are there. On the police computer, *current crimes* and *backup* need the game itself, and a photo search isn't possible, so these answer with the game's own error messages.
 - The radio's long mixes don't show their single songs: the game's files that MacIV can read don't say when each starts.
 - The missions themselves can't be played in it. Liberty Pro Max can be installed next to it for that (optional, experimental, see the README), but the two don't work together: it has its own saves, which don't sync through iCloud with a free Apple account.
 - The optional Liberty Pro Max was only tried on an iPhone 17e, and only its first minutes.
@@ -71,6 +72,7 @@ A few characters jump for a single frame in the game's own data, for example in 
 ## Mods and editing
 
 - Car tuning can't be used together with another mod that changes `handling.dat`, and the car tracker not with one that changes the game's `main.sco`.
+- tw@ shows the websites of the main story; the episodes' own pages aren't in it yet. Buying a ringtone, booking a date or answering a mission's email is only for show. A few links lead nowhere, as in the game.
 - On the radio, some songs only show the name of their file, because the game has no title for them.
 - Plugins (`.asi`, `.dll`) don't run in Liberty Pro Max, and it takes no changes to the episodes' IMG archives.
 - In RPF archives (the player's clothes, and sounds) files can be replaced, but not added or removed.

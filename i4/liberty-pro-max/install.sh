@@ -15,7 +15,7 @@
 # Run it again to go on after a break, or when the app stops opening after 7
 # days with a free account; what is there already is kept.
 set -euo pipefail
-here=${0:A:h}; . $here/../common.sh
+here=${0:A:h}; . $here/../common.sh; alone
 [[ $# -ge 1 && -f $1/GTAIV.exe ]] || die 'Give the folder with GTAIV.exe: ./install.sh "/path/to/Grand Theft Auto IV"'
 game=${1:A}; w=${2:-$HOME/Library/Caches/app.maciv.MacIV/liberty-pro-max}; w=${w:A}; [[ $w == *" "* ]] && die "the build folder's path can't have spaces: $w"
 pin=9bc800e
@@ -26,7 +26,7 @@ kit=; for a in ${BUILDER:-} "/Applications/Liberty Pro Max Builder.app" "$HOME/D
 [[ -n $kit ]] || die "the Liberty Pro Max Builder app wasn't found; give its place as BUILDER=/path/to/it.app"
 device=$(find_device iPhone); [[ -n $device ]] || die "No iPhone was found. Connect it with a cable, unlock it and tap Trust."
 team=$(find_team); [[ -n $team ]] || die "Sign in to Xcode with your Apple account first: Xcode, Settings, Accounts."
-bundle=${BUNDLE_ID:-$(name_for app.maciv.libertypromax $team)}
+bundle=${BUNDLE_ID:-$(name_for app.maciv.libertypromax $team $device)}; [[ -n $bundle ]] || exit 1
 (( $(df -g $HOME | awk 'NR == 2 {print $4}') >= 22 )) || die "About 22 GB have to be free on this Mac while the game is copied."
 
 say "Getting Liberty Pro Max"
@@ -54,6 +54,8 @@ cmake --preset iphoneos -DRECOMP_LLVM_ROOT=$llvm -DFETCHCONTENT_SOURCE_DIR_COREM
 cmake --build --preset iphoneos
 
 say "Signing and installing it"
+trap put_back EXIT; trap 'exit 143' TERM INT
+fresh $bundle $team
 # Xcode makes the profile for a tiny empty app with the same name, as only Xcode can for a free account.
 stub=$w/out/stub; mkdir -p $stub/App $stub/Stub.xcodeproj out/apple/profiles out/icons
 print 'import SwiftUI\n@main struct Stub: App { var body: some Scene { WindowGroup { Text("Liberty Pro Max") } } }' > $stub/App/Stub.swift
@@ -67,7 +69,9 @@ P
 (cd $stub && xcodebuild -project Stub.xcodeproj -target Stub -configuration Debug -sdk iphoneos -allowProvisioningUpdates DEVELOPMENT_TEAM=$team SYMROOT=$stub/out build -quiet)
 cp $stub/out/Debug-iphoneos/Stub.app/embedded.mobileprovision out/apple/profiles/libertypromax.mobileprovision
 icon="/Applications/Liberty Pro Max.app/Contents/Resources/AppIcon.icns"; [[ -f $icon ]] && sips -s format png -Z 1024 $icon --out out/icons/icon1024.png > /dev/null
-tools/ios_bundle.sh $device
+tools/ios_bundle.sh $device || { sleep 5; tools/ios_bundle.sh $device; }
+noted liberty-pro-max $device out/apple/profiles/libertypromax.mobileprovision
+[[ -z ${RENEW:-} ]] || { say "Liberty Pro Max is renewed"; exit 0; }
 
 # The files stay on the phone when the app is installed again.
 rm -f $w/out/status; xcrun devicectl device copy from --device $device --domain-type appDataContainer --domain-identifier $bundle --source Documents/game/.gtaiv-transfer-status --destination $w/out/status > /dev/null 2>&1 || true

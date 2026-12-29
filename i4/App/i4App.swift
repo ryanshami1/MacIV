@@ -66,7 +66,7 @@ enum Page: String { case start, companion, feed, story, cutscenes, missions, san
             let m = Missions.read(l)
             // The archives' tables of contents, so that everything can be found later without the Mac.
             let packed = Remote.shared.files.filter(\.packed); DispatchQueue.concurrentPerform(iterations: packed.count) { i in _ = l.table(packed[i].info.path) }; for f in packed { f.remember() }; return (l, s, m) }.value
-        guard !s.isEmpty else { throw ViewerError("The game's files couldn't be read. Try again with MacIV open.") }; lib = l; all = s; missions = m; let a = Assets(l); assets = a
+        guard !s.isEmpty else { throw ViewerError("The game's files couldn't be read. Try again with MacIV open.") }; lib = l; all = s; missions = m; radio.ask = { guard case .data(let d) = Remote.shared.ask(.init(path: Wire.live)) else { return nil }; return (try? JSONDecoder().decode(Live.self, from: d))?.save?.passed }; let a = Assets(l); assets = a
         // The list of everything in the city, which every scene needs, so that the first one doesn't have to wait for it.
         Task.detached(priority: .utility) { _ = a.world(.iv) }
     }

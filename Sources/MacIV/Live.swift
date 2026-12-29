@@ -6,7 +6,9 @@ import AppKit
 /// What the running game tells about the player, and the numbers from the newest saved game. MacIV reads it on the Mac; i4 shows it.
 struct Live: Codable, Equatable {
     struct Stat: Codable, Equatable, Identifiable { let id: Int, name: String, value: Double }
-    struct Save: Codable, Equatable { let title: String, date: Date, stats: [Stat]; func value(_ id: Int) -> Double? { stats.first { $0.id == id }?.value } }
+    /// A place on the map, with the number of its picture.
+    struct Blip: Codable, Equatable { let x: Double, y: Double, icon: Int }
+    struct Save: Codable, Equatable { let title: String, date: Date, stats: [Stat]; var passed: [String]?, wanted: [Int]?, blips: [Blip]?; func value(_ id: Int) -> Double? { stats.first { $0.id == id }?.value } }
     /// Whether the game is open right now. If not, the place is where the player was last.
     var playing = false
     var x = 0.0, y = 0.0, z = 0.0, heading = 0.0
@@ -44,7 +46,16 @@ struct Live: Codable, Equatable {
         guard at + 9 < d.count, d[d.startIndex + at] == 66, b.int(at + 5) >= 9 + 2100, at + 9 + 2100 <= d.count else { return nil }; let from = at + 9 + 80
         let title = String(decoding: stride(from: 0x14 - 4, to: 0x110, by: 2).map { UInt16(d[d.startIndex + $0]) | UInt16(d[d.startIndex + $0 + 1]) << 8 }.prefix { $0 != 0 }, as: UTF16.self)
         let stats = names.keys.sorted().compactMap { i -> Stat? in guard i < 500 else { return nil }; let raw = b.u32(from + 4 * i), v = i < 200 ? Double(Float(bitPattern: raw)) : Double(Int32(bitPattern: raw)); return v.isFinite && abs(v) < 1e10 ? Stat(id: i, name: names[i]!, value: v) : nil }
-        guard let p = stats.first(where: { $0.id == 0 })?.value, (0...100).contains(p) else { return nil }; return Save(title: title, date: date, stats: stats)
+        guard let p = stats.first(where: { $0.id == 0 })?.value, (0...100).contains(p) else { return nil }; var s = Save(title: title, date: date, stats: stats); story(b, d, &s); return s
+    }
+    /// What the game's main script remembers: missions passed, the most wanted who are done with, and the places on the map. Its numbers stand together in one part; the first name in the police database shows where. Only the complete edition's story of GTA IV is known.
+    private static func story(_ b: Blob, _ d: Data, _ s: inout Save) {
+        guard let i = d.range(of: Data("PD_CADDY\0".utf8))?.lowerBound else { return }; let base = i - d.startIndex - 4 * 2274; func at(_ k: Int) -> Int { base + 4 * k }
+        guard base > 0, at(39000) < b.count, b.int(at(2273)) == 100, b.int(at(26758)) == 210, b.int(at(10324)) == 59, b.int(at(10133)) == 20, case let n = b.int(at(32639)), (1...210).contains(n) else { return }
+        s.passed = (0..<n).compactMap { k in let p = at(26759) + 112 * k; guard b.int(p + 8) > 0, b.int(p + 108) & 8 != 0 else { return nil }; return b.cstr(p + 36, max: 32).lowercased() }
+        s.wanted = (1...30).filter { b.int(at(2274) + 232 * $0 + 180) != 0 }
+        func on(_ t: Int, _ k: Int) -> Bool { k >= 0 && k < b.int(at(10133) + t) && b.int(at(10134) + t + 4 * k) != 0 }; let islands = (0..<4).map { b.int(at(9933) + 4 * $0) != 0 }; func open(_ k: Int) -> Bool { !(0..<4).contains(k) || islands[k] }
+        s.blips = (0..<59).compactMap { k in let p = at(10325) + 36 * k; guard open(b.int(p + 28)), on(280, k) || on(168, b.int(p + 16)) || on(84, b.int(p + 12)) || on(0, b.int(p + 12)) else { return nil }; return Blip(x: Double(b.f32(p)), y: Double(b.f32(p + 4)), icon: b.int(p + 20)) }
     }
 }
 
@@ -66,11 +77,17 @@ final class LiveReader: @unchecked Sendable {
         }
         if l.known { l.place = SandboxStage.near(zones, Float(l.x), Float(l.y)).lowercased() }; l.save = saved(); last = l; return l
     }
-    private func saved() -> Live.Save? {
-        if names == nil { var n: [Int: String] = [:]; if let g = GameText(root.appendingPathComponent("common/text/american.gxt")) { let m = g.lines("MAIN"); for i in 0..<510 { if let v = m[joaat("stats_\(i)")] { n[i] = v } } }; names = n }
+    /// The newest saved game, of Liberty Pro Max or of a game started from here.
+    static func newest() -> (URL, Date)? {
         let f = FileManager.default, way = "gtaiv/drive_c/Documents and Settings/Player/Local Settings/Application Data/Rockstar Games/GTA IV/savegames"; var best: (URL, Date)?
-        for h in [f.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], Play.home] { for u in (f.enumerator(at: h.appendingPathComponent(way), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []) where u.lastPathComponent.uppercased().hasPrefix("SGTA4") { if let d = Self.date(u), d > best?.1 ?? .distantPast { best = (u, d) } } }
-        guard let (u, d) = best else { return nil }; if let s = save, s.0 == u, s.1 == d { return s.2 }; let v = (try? Data(contentsOf: u)).flatMap { Live.save($0, names ?? [:], d) }; save = (u, d, v); return v
+        for h in [f.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], Play.home] { for u in (f.enumerator(at: h.appendingPathComponent(way), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []) where u.lastPathComponent.uppercased().hasPrefix("SGTA4") { if let d = date(u), d > best?.1 ?? .distantPast { best = (u, d) } } }
+        return best
+    }
+    /// What the game calls its numbers.
+    static func names(_ root: URL) -> [Int: String] { var n: [Int: String] = [:]; if let g = GameText(root.appendingPathComponent("common/text/american.gxt")) { let m = g.lines("MAIN"); for i in 0..<510 { if let v = m[joaat("stats_\(i)")] { n[i] = v } } }; return n }
+    private func saved() -> Live.Save? {
+        if names == nil { names = Self.names(root) }
+        guard let (u, d) = Self.newest() else { return nil }; if let s = save, s.0 == u, s.1 == d { return s.2 }; let v = (try? Data(contentsOf: u)).flatMap { Live.save($0, names ?? [:], d) }; save = (u, d, v); return v
     }
     /// What a game started from MacIV needs so that it can be followed here: its log in a place of its own, and more often where the player is. The song costs a line of text in the game, so only when i4 is in use.
     static func settings(_ i4: Bool) -> [String: String] { ["GTAIV_LOG": play.path].merging(i4 ? ["GTAIV_BENCH": "log", "GTAIV_NOW_PLAYING": "1", "GTAIV_NOW_PLAYING_LOG": "1"] : [:]) { $1 } }

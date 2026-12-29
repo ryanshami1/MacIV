@@ -2,6 +2,39 @@ import AVFoundation
 import Foundation
 
 extension CityCheck {
+    /// `--radio`: reads every host clip, jingle, advert and bulletin as the radio does, and says which can't be opened or are silent.
+    @MainActor static func radio() async {
+        setvbuf(stdout, nil, _IOLBF, 0); guard let lib = game else { return }; let s = Station.all(lib); var bad = 0
+        func look(_ what: String, _ l: [Station.Track]) {
+            var shut: [String] = [], still: [String] = [], over: [String] = [], loud: [Float] = []; let lock = NSLock()
+            DispatchQueue.concurrentPerform(iterations: l.count) { i in autoreleasepool { let t = l[i]; guard let e = lib.table(t.pack)[t.file], let r = TrackReader(e, name: t.name) else { lock.lock(); shut.append(t.name); lock.unlock(); return }; let b = r.read(0, min(r.frames, Int(r.rate) * 60)), p = max(b.left.map(abs).max() ?? 0, b.right.map(abs).max() ?? 0); lock.lock(); loud.append(p); if p < 0.02 { still.append(t.name) }; if p > 1.2 { over.append("\(t.name) \(p), \(SoundTrack.info(e)?.channels ?? 0) channels") }; lock.unlock() } }
+            bad += shut.count + still.count; print("\(what): \(l.count), loudest \(loud.max() ?? 0), quietest \(loud.min() ?? 0), can't open \(shut.sorted()), silent \(still.sorted()), too loud \(over.sorted())") }
+        for x in s { look(x.title + " talk", x.talk); print("     songs:", x.songs.map(\.name).joined(separator: " ")) }
+        if let x = s.first(where: { !$0.news.isEmpty }) { look("adverts", x.adverts); look("news", x.news) }; for x in s where !x.adverts.isEmpty { print("     \(x.title): \(x.adverts.count) adverts") }
+        // The real player, without sound: the host is picked from the list, and also comes by itself after a song.
+        func check(_ ok: Bool, _ t: String) { print(ok ? "ok  " : "FAIL", t); if !ok { bad += 1 } }
+        let r = Radio(); r.volume = 0; r.read(lib); for _ in 0..<100 where r.stations.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        for title in ["vladivostok fm", "liberty rock radio"] { guard let x = r.stations.first(where: { $0.title == title }) else { check(false, "no \(title)"); continue }
+            r.tune(x); try? await Task.sleep(for: .seconds(1)); print("    ", title, "then:", r.upcoming.map { Radio.called($0, x) }.joined(separator: " / ")); guard let h = r.upcoming.first(where: { x.talk.contains($0) }) else { check(false, "the host is not in the list"); continue }
+            r.go(h); var top: Float = 0; for _ in 0..<8 { try? await Task.sleep(for: .milliseconds(250)); if r.now == h { top = max(top, r.peak) } }; check(r.now == h && top > 0.05, "\(title): \(Radio.called(h, x)) \(h.name) is on for \(String(format: "%.1f", h.length)) s, \(String(format: "%.2f", r.time)) s in, loudest \(top)")
+            r.stop(); let o = Radio.order(x) { [x.adverts[0], x.news[0]] }; check(o.contains { x.talk.contains($0) } && o.contains { $0.kind == .advert }, "\(o.filter { x.talk.contains($0) }.count) words from the host among \(x.songs.count) songs") }
+        // No way past a break.
+        if let x = r.stations.first(where: { !$0.adverts.isEmpty }) { r.tune(x); for _ in 0..<12 where !r.held { r.skip(); try? await Task.sleep(for: .milliseconds(400)) }; let a = r.now; check(r.held, "\(x.title): a break comes, \(a?.name ?? "")"); r.skip(); r.back(); r.seek(60); if let n = r.upcoming.first { r.go(n) }; try? await Task.sleep(for: .milliseconds(500)); check(r.now == a && r.time < 5, "and can't be skipped"); r.stop() }
+        let b = Radio.bulletin(r.stations.first { !$0.news.isEmpty }?.news ?? [], ["roman1", "roman2", "vlad4"], []); check(b?.kind == .news(9), "after vlad4 the news is \(b?.name ?? "none")")
+        print(bad == 0 ? "all fine" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
+    }
+    /// `--guide`: checks that everybody on the companion's map and in the police computer has the words, pictures and sounds from the game.
+    @MainActor static func guide() {
+        setvbuf(stdout, nil, _IOLBF, 0); guard let lib = game else { return }; var bad = 0; func check(_ ok: Bool, _ t: String) { print(ok ? "ok  " : "FAIL", t); if !ok { bad += 1 } }
+        let g = GuideArt.read(lib), jobs = Contact.all.flatMap(\.jobs), p = PoliceArt.read(lib)
+        check(Contact.all.allSatisfy { g.icons[$0.icon] != nil } && Contact.shops.keys.allSatisfy { g.icons[$0] != nil }, "pictures for everybody on the map; without one: \(Contact.icons.indices.filter { g.icons[$0] == nil }.map { Contact.icons[$0] })")
+        check(Contact.all.allSatisfy { $0.face.isEmpty || g.faces[$0.id] != nil }, "faces: \(g.faces.count) of \(Contact.all.count), missing \(Contact.all.filter { !$0.face.isEmpty && g.faces[$0.id] == nil }.map(\.id))")
+        let t = jobs.filter { g.titles[$0.number] == nil }.map(\.script); check(t.isEmpty && Set(jobs.map(\.script)).count == jobs.count, "\(jobs.count) missions, without a title: \(t)"); check(jobs.allSatisfy { $0.place.map { Contact.places[$0] != nil } ?? true }, "every place is known")
+        let w = Suspect.all.flatMap { [$0.first, $0.last, $0.address, $0.crime] } + PoliceArt.labels; check(w.allSatisfy { !p.say($0).isEmpty }, "words of the police computer, missing: \(Set(w.filter { p.say($0).isEmpty }).sorted())")
+        check(Suspect.all.allSatisfy { p.photos[$0.id] != nil }, "photos: \(p.photos.count) of \(Suspect.all.count), missing \(Suspect.all.filter { p.photos[$0.id] == nil }.map(\.photo))"); let q = ["mainmenu", "lcpdtitle", "badge", "starselect", "keybut", "keybut1", "enterbut0", "enterbut1", "spacebar0", "spacebar1", "measuring_board"]; check(q.allSatisfy { p.parts[$0] != nil }, "its pictures: \(p.parts.keys.sorted())")
+        if let s = PoliceBeeps.loop(lib) { for k in PoliceBeeps.Kind.allCases { let m = PoliceBeeps.make(k, s), top = m.left.map(abs).max() ?? 0; check(top > 0.01 && top <= 1 && p.beeps[k].flatMap { try? AVAudioPlayer(data: $0) } != nil, "beep \(k): \(String(format: "%.2f", m.duration)) s, loudest \(String(format: "%.2f", top))") } } else { check(false, "the beep") }
+        print(bad == 0 ? "all fine" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
+    }
     /// `--extras <folder>`: checks car tuning, the wardrobe, the radio and the car tracker without changing the game or any mods folder; pictures of the clothes and the game copies go into the folder.
     @MainActor static func extras(_ dir: URL) async {
         setvbuf(stdout, nil, _IOLBF, 0); guard let lib = game else { return }; try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); var fails = 0; func check(_ ok: Bool, _ t: String) { print(ok ? "ok  " : "FAIL", t); if !ok { fails += 1 } }; let a = Assets(lib)

@@ -30,7 +30,7 @@ struct Menus: Commands {
             if let s = model.sandbox { Divider(); SandboxMenu(stage: s); Divider(); Button("Leave the Sandbox") { model.leaveSandbox() } }
         }
         CommandMenu("Extras") {
-            Button("Cars") { go(.cars) }.keyboardShortcut("7").disabled(!ready); Button("Wardrobe") { go(.wardrobe) }.keyboardShortcut("8").disabled(!ready); Button("Radio") { go(.radio) }.keyboardShortcut("9").disabled(!ready)
+            Button("Cars") { go(.cars) }.keyboardShortcut("7").disabled(!ready); Button("Wardrobe") { go(.wardrobe) }.keyboardShortcut("8").disabled(!ready); Button("Radio") { go(.radio) }.keyboardShortcut("9").disabled(!ready); Button("tw@ Internet Café") { go(.tw) }.keyboardShortcut("0").disabled(!ready)
             Divider()
             Button("Radio Off") { model.radio.stop() }.disabled(!ready)
         }

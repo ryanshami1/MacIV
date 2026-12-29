@@ -14,6 +14,10 @@ import SwiftUI
     /// How far the step is, when it says so.
     @Published private(set) var part: Double?
     @Published private(set) var began = Date()
+    /// Whether the apps are renewed by themselves.
+    @Published private(set) var renews = Renewal.on
+    @Published private(set) var trouble: String?
+    func renew(_ on: Bool) { do { try Renewal.set(on); trouble = nil } catch { trouble = error.localizedDescription }; renews = Renewal.on }
     private var job: Process?, turn = 0, awake: NSObjectProtocol?
     /// Closing MacIV ends an installation too, instead of leaving it running unseen.
     init() { NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.stop() } } }
@@ -70,6 +74,27 @@ import SwiftUI
     }
 }
 
+/// Renews the apps before their 7 days are over, as AltStore does: macOS runs the script renew.sh every three hours, also while MacIV is closed.
+enum Renewal {
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MacIV/i4"), label = "app.maciv.renew"
+    static var plist: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist") }
+    static var on: Bool { FileManager.default.fileExists(atPath: plist.path) }
+    /// Until when an app on a device opens, as the scripts noted it.
+    static func until(_ app: String, _ device: String) -> Date? { (try? String(contentsOf: folder.appendingPathComponent("\(device).\(app)"), encoding: .utf8)).flatMap { TimeInterval($0.trimmingCharacters(in: .whitespacesAndNewlines)) }.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil } }
+    /// The scripts and i4's source in a place of their own, so that MacIV can be moved, and in the newest version.
+    static func copy() throws {
+        guard let s = Installer.source else { return }; let f = FileManager.default, to = folder.appendingPathComponent("source"), new = folder.appendingPathComponent("source-new"); try f.createDirectory(at: folder, withIntermediateDirectories: true); try? f.removeItem(at: new); try f.createDirectory(at: new.appendingPathComponent("Sources"), withIntermediateDirectories: true)
+        let up = s.deletingLastPathComponent(); try f.copyItem(at: s, to: new.appendingPathComponent("i4")); try f.copyItem(at: up.appendingPathComponent("Sources/MacIV"), to: new.appendingPathComponent("Sources/MacIV")); try? f.removeItem(at: to); try f.moveItem(at: new, to: to)
+    }
+    static func set(_ on: Bool) throws {
+        launchctl(["bootout", "gui/\(getuid())/\(label)"]); guard on else { try? FileManager.default.removeItem(at: plist); return }
+        try copy(); let log = folder.appendingPathComponent("renew.log").path, p: [String: Any] = ["Label": label, "ProgramArguments": ["/bin/zsh", "-c", "exec /bin/zsh \"$0\" > \"$1\" 2>&1", folder.appendingPathComponent("source/i4/renew.sh").path, log], "StartInterval": 10800, "RunAtLoad": true, "ProcessType": "Background", "LowPriorityIO": true]
+        try FileManager.default.createDirectory(at: plist.deletingLastPathComponent(), withIntermediateDirectories: true); try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0).write(to: plist)
+        if launchctl(["bootstrap", "gui/\(getuid())", plist.path]) != 0 { try? FileManager.default.removeItem(at: plist); throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "macOS didn't accept it. Look in System Settings, General, Login Items."]) }
+    }
+    @discardableResult private static func launchctl(_ a: [String]) -> Int32 { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/launchctl"); p.arguments = a; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; guard (try? p.run()) != nil else { return -1 }; p.waitUntilExit(); return p.terminationStatus }
+}
+
 extension Installer {
     /// --installer: reads the lines the scripts write, stops an installation halfway, then does a whole one of i4 on the connected device.
     static func check() async {
@@ -105,12 +130,23 @@ struct InstallerView: View {
                         Flat(title: installer.phase == .done ? "install again" : "install", icon: "arrow.down.to.line", color: Metro.emerald) { installer.start(model.lib.root) }.disabled(!d.ready).opacity(d.ready ? 1 : 0.4)
                     }
                 }
-                if installer.phase == .done { Text("It's on your device. The first time, allow your own account there: Settings, General, VPN & Device Management. With a free Apple account, install it again when it stops opening after 7 days.").foregroundStyle(.white).frame(maxWidth: 620, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+                if installer.devices.isEmpty == false || installer.renews { renewal }
+                if installer.phase == .done { Text("It's on your device. The first time, allow your own account there: Settings, General, VPN & Device Management. With a free Apple account it opens for 7 days, then it has to be renewed.").foregroundStyle(.white).frame(maxWidth: 620, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
                 if case .failed(let w) = installer.phase { Text("That didn't work: \(w)").foregroundStyle(Metro.orange).frame(maxWidth: 620, alignment: .leading).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             }
         }.task { while !Task.isCancelled { if installer.phase != .working, Installer.source != nil { await installer.look() }; try? await Task.sleep(for: .seconds(5)) } }
     }
     private func hint(_ s: String) -> some View { Text(s).foregroundStyle(Metro.dim).frame(maxWidth: 620, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+    /// The switch for renewing, and until when each app opens.
+    private var renewal: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { installer.renew(!installer.renews) } label: { HStack(alignment: .top, spacing: 12) {
+                ZStack { Rectangle().stroke(.white, lineWidth: 1.5); if installer.renews { Rectangle().fill(Metro.accent).padding(4) } }.frame(width: 22, height: 22)
+                VStack(alignment: .leading, spacing: 3) { Text("renew automatically").font(.plain(15)); Text("With a free Apple account the apps open for 7 days. This Mac then gives them new days in time, over Wi-Fi and also while MacIV is closed. It has to be on, and your device near and unlocked now and then.").font(.plain(12)).foregroundStyle(Metro.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }.frame(maxWidth: 560, alignment: .leading) }.frame(minHeight: 30) }.buttonStyle(Press()).accessibilityAddTraits(installer.renews ? .isSelected : [])
+            if let d = installer.chosen { ForEach([("i4", "i4"), ("liberty-pro-max", "Liberty Pro Max")], id: \.0) { a, n in if let u = Renewal.until(a, d.id) { Text(u > Date() ? "\(n) opens until \(u.formatted(date: .complete, time: .shortened))" : "\(n) has to be renewed").font(.plain(12)).foregroundStyle(u.timeIntervalSinceNow > 86400 ? Metro.dim : Metro.orange) } } }
+            if let t = installer.trouble { Text("That didn't work: \(t)").foregroundStyle(Metro.orange).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
     private var working: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) { Text(installer.step.isEmpty ? "starting" : installer.step).font(.light(20)); Spacer(); if let p = installer.part { Text("\(Int(p * 100))%").font(.light(20)).monospacedDigit() } }

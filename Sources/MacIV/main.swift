@@ -46,7 +46,11 @@ if args.count > 2, args[1] == "--names", let root = GameLibrary.guesses().compac
 if args.count > 2, args[1] == "--props" { Audit.props(args[2]) }
 if args.count > 1, args[1] == "--cast" { Audit.cast() }
 if args.count > 3, args[1] == "--mods" { ModCheck.run(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])) }
+if args.count > 1, args[1] == "--web" { WebCheck.run() }
+if args.count > 1, args[1] == "--guide" { Task { @MainActor in CityCheck.guide() }; RunLoop.main.run() }
+if args.count > 1, args[1] == "--radio" { Task { @MainActor in await CityCheck.radio() }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--extras" { let o = args[2]; Task { @MainActor in await CityCheck.extras(URL(fileURLWithPath: o)); exit(0) }; RunLoop.main.run() }
+if args.count > 2, args[1] == "--renewal" { do { try Renewal.set(args[2] == "on"); print("renewal is \(Renewal.on ? "on" : "off")"); exit(0) } catch { print(error.localizedDescription); exit(1) } }
 if args.count > 1, args[1] == "--installer" { Task { @MainActor in await Installer.check(); exit(0) }; RunLoop.main.run() }
 if args.count > 1, args[1] == "--updates" { Task { await Updates.check(); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--pink" { ModCheck.pink(URL(fileURLWithPath: args[2])) }
@@ -58,6 +62,9 @@ if args.count > 1, args[1] == "--part" { CityCheck.part(args.dropFirst(2).map { 
 if args.count > 1, args[1] == "--fly" { CityCheck.fly(args.dropFirst(2).map { $0 }) }
 if args.count > 1, args[1] == "--clips" { CityCheck.clips(args.dropFirst(2).map { $0 }) }
 if args.count > 2, args[1] == "--gmod" { Audit.gmod(args.dropFirst(2).map { $0 }) }
+if args.count > 2, args[1] == "--tv" { TVCheck.run(args.dropFirst(2).map { $0 }) }
+if args.count > 3, args[1] == "--pages" { let l = Array(args.dropFirst(2)).filter { !$0.hasPrefix("--") }; MainActor.assumeIsolated { MoreCheck.pages(l) } }
+if args.count > 1, args.count == 2 || args[2] == "--pictures", ["--saves", "--weapons", "--phone", "--tv"].contains(args[1]) { let w = args[1]; MainActor.assumeIsolated { MoreCheck.run(w) } }
 if args.count > 1, args[1] == "--missions" { CityCheck.missions() }
 if args.count > 1, args[1] == "--facing" { MainActor.assumeIsolated { CityCheck.facing() } }
 if args.count > 2, args[1] == "--sandbox" { let o = args[2]; Task { @MainActor in await CityCheck.sandbox(o); exit(0) }; RunLoop.main.run() }

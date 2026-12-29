@@ -1,12 +1,17 @@
+import AVFoundation
 import Foundation
 
 /// One playable sound, decoded to stereo floats.
 struct Sound: @unchecked Sendable { let rate: Double, left: [Float], right: [Float]
     var duration: Double { Double(left.count) / rate } }
 
-/// A sound bank: many short mono samples, stored as 16-bit PCM or IMA ADPCM.
+/// A sound bank: many short mono samples, stored as 16-bit PCM, IMA ADPCM or, once, Ogg Vorbis.
 struct SoundBank {
-    struct Entry: Identifiable { let id: Int; let hash: UInt32; let rate: Double; let samples: Int; fileprivate let data: Int, bytes: Int, states: Int, stateCount: Int
+    struct Entry: Identifiable { let id: Int; let hash: UInt32; let rate: Double; let samples: Int
+        /// Where the part begins that is played again and again, if there is one.
+        var loop: Int? = nil
+        /// Kept as an Ogg file.
+        var ogg = false; fileprivate let data: Int, bytes: Int, states: Int, stateCount: Int
         var duration: Double { Double(samples) / rate } }
     let entries: [Entry]; private let b: Blob
 
@@ -23,23 +28,31 @@ struct SoundBank {
         for i in 0..<n {
             let o = table + b.int(0x1C + 16 * i), size = b.int(0x1C + 16 * i + 12), rate = b.short(o + 0x18)
             guard rate > 0 else { continue }
-            out.append(Entry(id: i, hash: b.u32(0x1C + 16 * i + 8), rate: Double(rate), samples: b.int(o + 0x10), data: start + b.int(o), bytes: b.int(o + 0xC), states: size > 0x38 ? o + 0x38 : 0, stateCount: size > 0x38 ? b.int(o + 0x34) : 0))
+            out.append(Entry(id: i, hash: b.u32(0x1C + 16 * i + 8), rate: Double(rate), samples: b.int(o + 0x10), loop: b.u32(o + 0x14) < b.u32(o + 0x10) ? b.int(o + 0x14) : nil, ogg: b.u32(o + 0x1C) == 0x200, data: start + b.int(o), bytes: b.int(o + 0xC), states: size > 0x38 ? o + 0x38 : 0, stateCount: size > 0x38 ? b.int(o + 0x34) : 0))
         }
         guard !out.isEmpty else { return nil }; entries = out
     }
 
     /// One sound out of a bank whose table alone was read.
     func decode(_ e: Entry, from f: FileEntry) -> Sound? {
-        let raw = e.states == 0 ? e.samples * 2 : e.bytes; guard e.samples > 0, e.samples < 1 << 28, raw > 0, e.data + raw <= f.size + 2 else { return nil }
-        let d = Blob(f.archive.read(f.offset + e.data, min(raw, f.size - e.data))); var x = [Float](repeating: 0, count: e.samples)
+        let raw = e.states == 0 && !e.ogg ? e.samples * 2 : e.bytes; guard e.samples > 0, e.samples < 1 << 28, raw > 0, e.data + raw <= f.size + 2 else { return nil }
+        let all = f.archive.read(f.offset + e.data, min(raw, f.size - e.data)); if e.ogg { return Self.ogg(all) }; let d = Blob(all); var x = [Float](repeating: 0, count: e.samples)
         if e.states == 0 { for i in 0..<min(e.samples, d.count / 2) { x[i] = Float(d.i16(2 * i)) / 32768 } }
         else { var s = ADPCM(predictor: Int32(b.i16(e.states)), index: Int32(b.u8(e.states + 2))), w = 0; for q in 0..<min(e.bytes, d.count) { let v = Int32(d.u8(q)); for c in [v & 15, v >> 4] { let y = s.next(c); if w < x.count { x[w] = Float(y) / 32768 }; w += 1 } } }
         return Sound(rate: e.rate, left: x, right: x)
     }
 
+    /// macOS reads these itself, but only from a file.
+    private static func ogg(_ d: Data) -> Sound? {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ogg"); defer { try? FileManager.default.removeItem(at: u) }
+        guard (try? d.write(to: u)) != nil, let f = try? AVAudioFile(forReading: u), f.length > 0, f.length < 1 << 28, let p = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: p)) != nil, let c = p.floatChannelData else { return nil }
+        let x = Array(UnsafeBufferPointer(start: c[0], count: Int(p.frameLength))); return Sound(rate: f.processingFormat.sampleRate, left: x, right: x)
+    }
+
     /// `mismatches` counts chunks whose end state differs from the one the game stored; `clipped` counts samples at full scale.
     func decode(_ e: Entry) -> (sound: Sound, mismatches: Int, clipped: Int) {
         guard e.samples > 0, e.samples < 1 << 28 else { return (Sound(rate: e.rate, left: [], right: []), 0, 0) }
+        if e.ogg { return (Self.ogg(b.slice(e.data, e.bytes)) ?? Sound(rate: e.rate, left: [], right: []), 0, 0) }
         var x = [Float](repeating: 0, count: e.samples), bad = 0, clipped = 0
         if e.states == 0 { for i in 0..<e.samples { x[i] = Float(b.i16(e.data + 2 * i)) / 32768 } }
         else {
