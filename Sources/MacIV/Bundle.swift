@@ -68,7 +68,7 @@ extension Assets {
             for m in p.meshes {
                 let t = m.skinned ? nil : b.skeleton.flatMap { m.bone < $0.bind.count ? $0.bind[m.bone] : nil }
                 for v in m.vertices { var q = SIMD4<Float>(v.px, v.py, v.pz, 1); if let t { q = t * q }; let x = SIMD3(q.x, q.y, q.z); lo = min(lo, x); hi = max(hi, x) }
-                if let x = gpu.mesh(m, lookup: { n in if let t = up[n] { return t }; let t = b.texture(n, p.own).flatMap { self.gpu.texture($0) }; up[n] = t; return t }, paint: car) { g.meshes.append(x) }
+                if let x = gpu.mesh(m, lookup: { n in if let t = up[n] { return t }; let t = Telly.shared.screen(n, on: p.name) ?? b.texture(n, p.own).flatMap { self.gpu.texture($0) }; up[n] = t; return t }, paint: car) { g.meshes.append(x) }
             }
         }
         for h in b.hung { g.wheelBones = h.bones; g.wheel = h.meshes.compactMap { gpu.mesh($0, lookup: { b.texture($0, [:]).flatMap { self.gpu.texture($0) } }, paint: car) } }

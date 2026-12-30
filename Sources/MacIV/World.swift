@@ -161,6 +161,10 @@ final class World: @unchecked Sendable {
 }
 
 extension World {
+    /// Where things of these names stand inside the rooms of the city.
+    func inside(_ names: Set<String>) -> [(String, simd_float4x4)] {
+        var out: [(String, simd_float4x4)] = []; for (i, _) in placed { guard let room = rooms[i.object] else { continue }; let m = trs(i.position, i.rotation); for r in room { if let o = objects[r.object], names.contains(o.name) { out.append((o.name, m * trs(r.position, r.rotation))) } } }; return out
+    }
     /// Debug listing of everything placed near a point.
     func describe(_ p: SIMD3<Float>, _ radius: Float) {
         for (i, lod) in placed where simd_distance(i.position, p) < radius {

@@ -126,7 +126,8 @@ private struct LightPanel: View {
             if player.effects {
                 HStack(spacing: 10) { Text(String(format: "%02d:%02d", Int(player.hour) % 24, Int(player.hour * 60) % 60)).monospacedDigit().frame(width: 42); Scrub(value: Double(player.hour), total: 23.99) { player.hour = Float($0) }.accessibilityLabel("time of day").frame(width: 300) }
                 Pivot(items: Weather.allCases.map { ($0, $0.title) }, pick: $player.weather, size: 13)
-                Text("With shadows, sky and sea. The game's files don't say when a scene plays, so pick a time you like.").font(.plain(11)).foregroundStyle(Metro.dim)
+                Text(player.own ? "This scene keeps its own time and weather." : "The game's files don't say when a scene plays, so pick a time you like. MacIV remembers it for this scene.").font(.plain(11)).foregroundStyle(Metro.dim)
+                HStack(spacing: 8) { Flat(title: "use for all scenes", color: Metro.faint) { player.useEverywhere() }; Flat(title: "back to usual", color: Metro.faint) { player.forgetSky() } }.disabled(!player.own).opacity(player.own ? 1 : 0.4)
             } else { Text("The same even light everywhere, without shadows, sky or sea.").font(.plain(11)).foregroundStyle(Metro.dim) }
         }.font(.plain(13)).foregroundStyle(.white).padding(18).frame(width: 430, alignment: .leading).background(Metro.panel)
     }

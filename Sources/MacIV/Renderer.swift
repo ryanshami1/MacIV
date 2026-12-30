@@ -16,7 +16,7 @@ vertex VOut vmain(uint id [[vertex_id]], uint inst [[instance_id]], const device
   VIn x = v[id]; float4x4 m;
   if (d.skinned) {
     float4 w = float4(x.weights) / 255.0; w /= max(dot(w, float4(1)), 1e-3);
-    int4 b = min(int4(x.bones), int4(d.boneCount - 1));
+    int4 b = min(int4(x.bones), int4(abs(d.boneCount) - 1));
     m = bones[b.x] * w.x + bones[b.y] * w.y + bones[b.z] * w.z + bones[b.w] * w.w;
   } else m = bones[inst];
   // Work relative to the camera: map positions are thousands of metres out, where floats are too coarse for skin and hair.
@@ -72,12 +72,15 @@ struct FrameU {
 struct DrawU { var tint = SIMD4<Float>.one, spec = SIMD4<Float>(); var mode: Int32 = 0, skinned: Int32 = 0, hasNormal: Int32 = 0, hasSpec: Int32 = 0, hasDiffuse: Int32 = 0, boneCount: Int32 = 1, worldLit: Int32 = 0, pad: Int32 = 0 }
 
 final class GPUMesh { let vb: MTLBuffer, ib: MTLBuffer, count: Int, skinned: Bool, bone: Int, vertexCount: Int
-    var u = DrawU(), diffuse: MTLTexture?, normal: MTLTexture?, spec: MTLTexture?, blended = false, shader = "", textureName = ""
+    var u = DrawU(), diffuse: MTLTexture?, normal: MTLTexture?, spec: MTLTexture?, blended = false, screen = false, shader = "", textureName = ""
     init(vb: MTLBuffer, ib: MTLBuffer, count: Int, skinned: Bool, bone: Int, vertexCount: Int) { self.vb = vb; self.ib = ib; self.count = count; self.skinned = skinned; self.bone = bone; self.vertexCount = vertexCount } }
 
 final class GPUModel { var name = ""; var meshes: [GPUMesh] = []; var skeleton: Skeleton?; var radius: Float = 1, center = SIMD3<Float>(), size = SIMD3<Float>(2, 5, 1.5)
     /// Wheel mesh drawn at each of these bones.
     var wheel: [GPUMesh] = [], wheelBones: [Int] = []
+    /// The front fork of a motorbike; empty for everything else.
+    private(set) lazy var forks: [Int] = skeleton?.bones.indices.filter { skeleton!.bones[$0].name.lowercased().hasPrefix("forks_") } ?? []
+    private(set) lazy var boat: Bool = skeleton?.bones.contains { $0.name.lowercased() == "rudder" } ?? false
     var lamps: [Lamp] = [], hours: UInt32 = 0xFFFFFF }
 
 struct SceneItem { let model: GPUModel; let world: simd_float4x4; let pose: [simd_float4x4]?; var hidden: Set<Int> = []; var isWorld = false, chosen = false }
@@ -175,7 +178,7 @@ final class Renderer: @unchecked Sendable {
         let g = GPUMesh(vb: vb, ib: ib, count: m.indices.count, skinned: m.skinned, bone: m.bone, vertexCount: m.vertices.count), s = m.material.shader
         g.shader = s; g.textureName = m.material.textures[Material.diffuse] ?? ""
         g.diffuse = m.material.textures[Material.diffuse].flatMap(lookup); g.normal = m.material.textures[Material.bump].flatMap(lookup); g.spec = m.material.textures[Material.spec].flatMap(lookup)
-        g.u.hasDiffuse = g.diffuse == nil ? 0 : 1; g.u.hasNormal = g.normal == nil ? 0 : 1; g.u.hasSpec = g.spec == nil ? 0 : 1; g.u.worldLit = world ? 1 : 0
+        g.screen = g.diffuse != nil && g.diffuse === Telly.shared.picture; g.u.hasDiffuse = g.diffuse == nil ? 0 : 1; g.u.hasNormal = g.normal == nil ? 0 : 1; g.u.hasSpec = g.spec == nil ? 0 : 1; g.u.worldLit = world ? 1 : 0
         if s.contains("glass") || s.contains("alpha") || s.contains("decal") || s.contains("lightsemissive") { g.u.mode = 2; g.blended = true }
         else if s.contains("hair") || s.contains("cutout") || s.contains("fence") || s.contains("tree") { g.u.mode = 1 }
         if !s.contains("vehicle"), !s.contains("ped"), !s.contains("hair") {
@@ -211,7 +214,7 @@ final class Renderer: @unchecked Sendable {
             return .init(item: it, skin: device.makeBuffer(bytes: skin, length: 64 * skin.count), rigid: rigid)
         }
         func submit(_ g: GPUMesh, _ instances: Int) {
-            enc.setVertexBuffer(g.vb, offset: 0, index: 0)
+            if g.screen { Telly.shared.seen() }; enc.setVertexBuffer(g.vb, offset: 0, index: 0)
             enc.setFragmentTexture(g.diffuse, index: 0); enc.setFragmentTexture(g.normal, index: 1); enc.setFragmentTexture(g.spec, index: 2)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: g.count, indexType: .uint16, indexBuffer: g.ib, indexBufferOffset: 0, instanceCount: instances)
         }

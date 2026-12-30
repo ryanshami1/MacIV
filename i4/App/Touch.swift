@@ -53,7 +53,9 @@ private struct Looks: View { @ObservedObject var player: CutscenePlayer
         Pivot(items: [(false, "scene camera"), (true, "free camera")], pick: $player.free, size: 18); Pivot(items: [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")], pick: $player.speed, size: 18)
         Check(title: "subtitles", on: player.showText) { player.showText.toggle() }; Check(title: player.silent ? "sound (the game has none for this scene)" : "sound", on: !player.muted && !player.silent) { player.muted.toggle() }
         Pivot(items: [(true, "city light"), (false, "plain light")], pick: $player.effects, size: 18)
-        if player.effects { Daytime(hour: Binding { Double(player.hour) } set: { player.hour = Float($0) }); Skies(pick: $player.weather) }
+        if player.effects { Daytime(hour: Binding { Double(player.hour) } set: { player.hour = Float($0) }); Skies(pick: $player.weather)
+            Text(player.own ? "This scene keeps its own time and weather." : "What you pick is remembered for this scene.").font(.plain(13)).foregroundStyle(Metro.dim)
+            if player.own { HStack(spacing: 8) { Flat(title: "use for all scenes", color: Metro.faint) { player.useEverywhere() }; Flat(title: "back to usual", color: Metro.faint) { player.forgetSky() } } } }
     }.foregroundStyle(.white).padding(24).frame(maxWidth: .infinity, alignment: .leading) } } }
 struct Daytime: View { @Binding var hour: Double; var body: some View { HStack(spacing: 12) { Text(String(format: "%02d:%02d", Int(hour) % 24, Int(hour * 60) % 60)).monospacedDigit().frame(width: 48, alignment: .leading); Scrub(value: hour, total: 23.99) { hour = $0 }.accessibilityLabel("time of day") } } }
 struct Skies: View { @Binding var pick: Weather; var body: some View { Flow(gap: 14) { ForEach(Weather.allCases, id: \.self) { w in Button { pick = w } label: { Text(w.title).font(.plain(16)).foregroundStyle(pick == w ? .white : Metro.dim).padding(.vertical, 4) }.buttonStyle(Press()).accessibilityAddTraits(pick == w ? .isSelected : []) } } } }

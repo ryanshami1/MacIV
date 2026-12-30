@@ -6,18 +6,24 @@ struct CompanionView: View {
     let live: Live, came: Date; @ObservedObject var map: RadarMap; var problem = ""
     @State private var part: Part
     @State private var full = false
+    @State private var game: Int?
+    static let games = ["gta iv", "the lost and damned", "the ballad of gay tony"]
+    /// The save on show: the newest, or that of the story that was picked.
+    private var saves: [Live.Save] { (live.save.map { [$0] } ?? []) + (live.others ?? []) }
+    private var chosen: Live.Save? { saves.first { $0.game == game } ?? live.save }
     init(live: Live, came: Date, map: RadarMap, problem: String = "", part: Part = .map) { self.live = live; self.came = came; self.map = map; self.problem = problem; _part = State(initialValue: part) }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) { Pivot(items: [(Part.map, "map"), (.player, "player"), (.story, "story"), (.stats, "stats"), (.lcpd, "lcpd")], pick: $part, size: 20); Spacer(minLength: 0) }
             HStack(spacing: 8) { Rectangle().fill(live.playing ? .green : Metro.orange).frame(width: 8, height: 8); Text(state).font(.plain(13)).foregroundStyle(Metro.dim).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
             if !live.song.isEmpty, live.playing { HStack(spacing: 10) { Image(systemName: "music.note").font(.system(size: 18)).frame(width: 44, height: 44).background(Metro.magenta); VStack(alignment: .leading, spacing: 1) { Text(live.song).font(.light(20)).lineLimit(1); Text(live.artist).font(.plain(12)).foregroundStyle(Metro.dim).lineLimit(1) } }.accessibilityElement(children: .combine) }
+            if saves.count > 1, [.player, .story, .stats].contains(part) { Pivot(items: saves.map(\.game).sorted().map { ($0, Self.games[min(2, max(0, $0))]) }, pick: Binding { chosen?.game ?? 0 } set: { game = $0 }, size: 16) }
             switch part {
             case .map: if live.known { LiveMap(live: live, came: came, map: map) } else { empty("Start GTA IV in Liberty Pro Max and the map shows where you are.") }
-            case .player: if let s = live.save { page { player(s) } } else { noSave }
-            case .story: if let s = live.save { page { story(s) } } else { noSave }
+            case .player: if let s = chosen { page { player(s) } } else { noSave }
+            case .story: if let s = chosen { page { story(s) } } else { noSave }
             case .lcpd: if let a = map.police { page { PoliceComputer(save: live.save, art: a, x: live.x, y: live.y, page: Self.asked) } } else { empty("connecting").onAppear { map.readPolice() } }
-            case .stats: if let s = live.save { page { numbers(s) } } else { noSave }
+            case .stats: if let s = chosen { page { numbers(s) } } else { noSave }
             }
         }.foregroundStyle(.white)
     }
@@ -30,28 +36,33 @@ struct CompanionView: View {
 
     @ViewBuilder private func player(_ s: Live.Save) -> some View {
         Flow(gap: 8) {
-            block("money", "$" + Int(s.value(108) ?? 0).formatted(), Metro.emerald, wide: true); block("game done", Self.percent(s.value(0)), Metro.cobalt, wide: true)
+            block("money", "$" + Int(s.value(108) ?? 0).formatted(), Metro.emerald, wide: true); block("game done", Self.percent(s.done), Metro.cobalt, wide: true)
             block("played", Self.time(s.value(44) ?? 0), Metro.violet); block("days in the city", whole(s, 260), Metro.steel); block("missions passed", whole(s, 253), Metro.orange); block("missions failed", whole(s, 254), Metro.magenta)
             block("died", whole(s, 261), Metro.steel); block("busted", whole(s, 419), Metro.cyan)
         }
-        if !s.title.isEmpty { Heading("last mission"); Text(s.title.lowercased()).font(.light(28)).fixedSize(horizontal: false, vertical: true) }
+        if !s.title.isEmpty { Heading(s.game == 0 ? "last mission" : "last mission in " + Self.games[min(2, s.game)]); Text(s.title.lowercased()).font(.light(28)).fixedSize(horizontal: false, vertical: true) }
         Text("from your save of " + s.date.formatted(date: .abbreviated, time: .shortened) + ". Save in the game to bring it up to date.").font(.plain(12)).foregroundStyle(Metro.dim).fixedSize(horizontal: false, vertical: true)
     }
     @ViewBuilder private func story(_ s: Live.Save) -> some View {
-        Heading("missions"); ForEach(Self.people, id: \.0) { n, i in bar(n, s.value(i) ?? 0, Metro.accent) }
-        Heading("friends"); ForEach([("roman", 1), ("jacob", 5), ("dwayne", 11), ("brucie", 14), ("packie", 20)], id: \.0) { n, i in bar(n, s.value(i) ?? 0, Metro.emerald) }
-        Heading("girlfriends"); ForEach([("michelle", 36), ("kate", 38), ("carmen", 30), ("alex", 32), ("kiki", 34)], id: \.0) { n, i in bar(n, s.value(i) ?? 0, Metro.magenta) }
+        let k = min(2, max(0, s.game)); Heading("missions"); ForEach(Self.people[k], id: \.0) { n, i in bar(n, s.value(i) ?? 0, Metro.accent) }
+        Heading("friends"); ForEach(Self.friends[k], id: \.0) { n, i in bar(n, s.value(i) ?? 0, Metro.emerald) }
+        if k == 2 { Heading("mission scores"); let done = s.stats.filter { Self.scores.contains($0.id) && $0.value > 0 }; if done.isEmpty { Text("The score of each mission you finish comes here.").font(.plain(14)).foregroundStyle(Metro.dim) }; ForEach(done) { x in bar(x.name.lowercased(), x.value, Metro.magenta, 210) } }
+        if k == 0 { Heading("girlfriends"); ForEach([("michelle", 36), ("kate", 38), ("carmen", 30), ("alex", 32), ("kiki", 34)], id: \.0) { n, i in bar(n, s.value(i) ?? 0, Metro.magenta) } }
     }
-    static let people = [("roman", 3), ("vlad", 4), ("jacob", 7), ("faustin", 8), ("manny", 9), ("elizabeta", 10), ("dwayne", 13), ("brucie", 16), ("playboy", 17), ("francis", 18), ("u.l. paper", 19), ("packie", 22), ("ray", 23), ("gerry", 24), ("derrick", 25), ("bernie", 26), ("bell", 27), ("gambetti", 28), ("jimmy", 29)]
-    private func bar(_ n: String, _ v: Double, _ c: Color) -> some View {
-        HStack(spacing: 12) { Text(n).font(.plain(15)).frame(width: 92, alignment: .leading); GeometryReader { g in ZStack(alignment: .leading) { Rectangle().fill(Metro.faint); Rectangle().fill(c).frame(width: g.size.width * max(0, min(1, v / 100))) } }.frame(height: 10); Text("\(Int(v.rounded()))%").font(.plain(13)).foregroundStyle(Metro.dim).monospacedDigit().frame(width: 44, alignment: .trailing) }.frame(height: 26).frame(maxWidth: 560).accessibilityElement().accessibilityLabel("\(n), \(Int(v.rounded())) percent")
+    static let friends = [[("roman", 1), ("jacob", 5), ("dwayne", 11), ("brucie", 14), ("packie", 20)], [("jim", 124), ("terry", 130), ("clay", 132)], [("henrique", 195), ("armando", 198)]]
+    /// How well each of Gay Tony's missions went.
+    static let scores = Set([189, 190, 193, 194, 202, 230, 231, 232, 233, 234, 237] + Array(213...227))
+    static let people = [[("roman", 3), ("vlad", 4), ("jacob", 7), ("faustin", 8), ("manny", 9), ("elizabeta", 10), ("dwayne", 13), ("brucie", 16), ("playboy", 17), ("francis", 18), ("u.l. paper", 19), ("packie", 22), ("ray", 23), ("gerry", 24), ("derrick", 25), ("bernie", 26), ("bell", 27), ("gambetti", 28), ("jimmy", 29)], [("billy", 121), ("jim", 122), ("stubbs", 125), ("ashley", 126), ("elizabeta", 127), ("ray", 128)], [("tony", 188), ("yusuf", 191), ("mori", 192), ("armando", 197), ("bulgarin", 200), ("rocco", 201)]]
+    private func bar(_ n: String, _ v: Double, _ c: Color, _ wide: CGFloat = 92) -> some View {
+        HStack(spacing: 12) { Text(n).font(.plain(15)).lineLimit(1).frame(width: wide, alignment: .leading); GeometryReader { g in ZStack(alignment: .leading) { Rectangle().fill(Metro.faint); Rectangle().fill(c).frame(width: g.size.width * max(0, min(1, v / 100))) } }.frame(height: 10); Text("\(Int(v.rounded()))%").font(.plain(13)).foregroundStyle(Metro.dim).monospacedDigit().frame(width: 44, alignment: .trailing) }.frame(height: 26).frame(maxWidth: 560).accessibilityElement().accessibilityLabel("\(n), \(Int(v.rounded())) percent")
     }
     @ViewBuilder private func numbers(_ s: Live.Save) -> some View {
-        ForEach(Self.groups, id: \.0) { t, ids in Heading(t); VStack(spacing: 0) { ForEach(ids, id: \.self) { i in if let x = s.stats.first(where: { $0.id == i }) { HStack { Text(x.name.lowercased()).font(.plain(15)); Spacer(); Text(Self.shown(x)).font(.plain(15)).foregroundStyle(Metro.dim).monospacedDigit() }.frame(height: 32).accessibilityElement(children: .combine) } } }.frame(maxWidth: 560) }
+        ForEach((s.game == 0 ? [] : [("only in " + Self.games[min(2, s.game)], Self.extra[min(2, s.game)])]) + Self.groups, id: \.0) { t, ids in Heading(t); VStack(spacing: 0) { ForEach(ids, id: \.self) { i in if let x = s.stats.first(where: { $0.id == i }) { HStack { Text(x.name.lowercased()).font(.plain(15)); Spacer(); Text(Self.shown(x)).font(.plain(15)).foregroundStyle(Metro.dim).monospacedDigit() }.frame(height: 32).accessibilityElement(children: .combine) } } }.frame(maxWidth: 560) }
     }
+    static let extra = [[], [177, 142, 138, 144, 167, 143, 136, 137, 178, 179, 180, 181, 396, 400, 402], [243, 244, 207, 208, 209, 210, 206, 203, 247, 228, 205, 204, 245, 246, 212, 211, 235, 229, 236, 410, 408]]
     static let groups: [(String, [Int])] = [("getting around", [80, 77, 78, 79, 76, 85, 86, 81, 274, 275, 268, 270, 262]), ("fights", [257, 273, 289, 290, 291, 40, 287, 294, 278, 279, 45]), ("money", [93, 119, 109, 117, 106, 92, 97, 98, 102, 90, 94]), ("around the city", [361, 286, 269, 305, 306, 374, 283, 301, 316, 319, 325, 332, 365])]
     static func shown(_ s: Live.Stat) -> String {
-        switch s.id { case 40, 41, 0..<40: return percent(s.value); case 44...55, 65...69: return time(s.value); case 76...81, 85, 86: return Measurement(value: s.value, unit: UnitLength.meters).converted(to: .miles).value.formatted(.number.precision(.fractionLength(1))) + " mi"; case 90...109, 117, 119, 120: return "$" + Int(s.value).formatted(); default: return Int(s.value).formatted() }
+        switch s.id { case 40, 41, 0..<40: return percent(s.value); case 44...55, 65...69: return time(s.value); case 76...81, 85, 86: return Measurement(value: s.value, unit: UnitLength.meters).converted(to: .miles).value.formatted(.number.precision(.fractionLength(1))) + " mi"; case 90...109, 117, 119, 120, 228, 229, 235, 236: return "$" + Int(s.value).formatted(); default: return Int(s.value).formatted() }
     }
     static func percent(_ v: Double?) -> String { (v ?? 0).formatted(.number.precision(.fractionLength(0...1))) + "%" }
     static func time(_ ms: Double) -> String { let m = Int(ms / 60000); return m < 60 ? "\(m) min" : "\(m / 60) h \(m % 60) min" }

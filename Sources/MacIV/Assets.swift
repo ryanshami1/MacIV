@@ -18,7 +18,7 @@ final class Assets: @unchecked Sendable {
         worldLock.lock(); defer { worldLock.unlock() }; guard torn.remove(e) != nil else { return }; worlds[e] = nil
         lock.lock(); for k in used.keys where k.hasPrefix("map:") { models[k] = nil; textures[k] = nil; names[k] = nil; used[k] = nil }; lock.unlock()
     }
-    init(_ l: GameLibrary) { lib = l }
+    init(_ l: GameLibrary) { lib = l; Telly.shared.root = l.root }
     private let gmodLock = NSLock(); private var gmodFiles: Gmod?
     /// Garry's Mod's files on this Mac, listed the first time they're wanted.
     var gmod: Gmod { gmodLock.lock(); defer { gmodLock.unlock() }; if let g = gmodFiles { return g }; let g = Gmod(); gmodFiles = g; return g }
@@ -45,7 +45,7 @@ final class Assets: @unchecked Sendable {
         var lo = SIMD3<Float>(repeating: 1e9), hi = -lo
         for m in meshes { for v in m.vertices { let p = SIMD3(v.px, v.py, v.pz); lo = min(lo, p); hi = max(hi, p) }
             if m.material.textures[Material.diffuse] == "", !m.material.shader.contains("vehicle") { continue }     // helper geometry with no picture
-            if let x = gpu.mesh(m, lookup: look, paint: paint, world: world) { g.meshes.append(x) } }
+            if let x = gpu.mesh(m, lookup: { Telly.shared.screen($0, on: g.name) ?? look($0) }, paint: paint, world: world) { g.meshes.append(x) } }
         if hi.x >= lo.x { g.center = (g.meshes.isEmpty ? .zero : (lo + hi) / 2); g.size = hi - lo; g.radius = max(0.1, simd_length(hi - lo) / 2) }
     }
 
@@ -62,7 +62,7 @@ final class Assets: @unchecked Sendable {
     }
 
     func prop(_ n: String, _ f: FileEntry, txd: () -> FileEntry?) -> GPUModel {
-        let g = GPUModel(); guard let r = Resource(f.load()) else { return g }
+        let g = GPUModel(); g.name = n; guard let r = Resource(f.load()) else { return g }
         g.skeleton = Models.skeleton(r, 0); let own = upload(Models.embedded(r, 0)), ext = dictionary("txd:" + n, txd)
         finish(g, Models.meshes(r, 0)) { own[joaat($0)] ?? ext[joaat($0)] }
         return g
@@ -94,14 +94,19 @@ final class Assets: @unchecked Sendable {
     }
 
     /// Hats, glasses, earpieces and cigarettes: rigid pieces that follow the head.
-    private static let places = ["head", "eyes", "ears", "mouth"]
+    private static let places = ["head", "eyes", "ears", "mouth", "lhand", "rhand", "lwrist", "rwrist"]
+    /// The bone each of them hangs on. Watches are made to lie at the far end of the forearm.
+    private static let holds = ["head", "head", "head", "head", "l_hand", "r_hand", "l_forearm", "r_forearm"]
     private func wear(_ worn: [(slot: Int, index: Int)], _ n: String, _ e: Episode, _ g: GPUModel) {
-        guard !worn.isEmpty, let head = g.skeleton?.bones.firstIndex(where: { $0.name.lowercased().hasSuffix("head") }), let f = lib.find(n + "_p.wdd", e), let r = Resource(f.load()) else { return }
+        guard !worn.isEmpty, let bones = g.skeleton?.bones.map({ $0.name.lowercased() }) else { return }
+        // Someone who comes in several outfits, cs_mallorie_d and _j, has one set of things to wear for all of them.
+        let parts0 = n.split(separator: "_"), plain = parts0.count > 2 && parts0.last!.count == 1 ? parts0.dropLast().joined(separator: "_") : n
+        guard let n = [n, plain].first(where: { lib.find($0 + "_p.wdd", e) != nil }), let f = lib.find(n + "_p.wdd", e), let r = Resource(f.load()) else { return }
         let parts = Dictionary(r.dictionary, uniquingKeysWith: { a, _ in a }), tex = dictionary("worn:\(e.rawValue)\(n)") { lib.find(n + "_p.wtd", e) }
         for place in Set(worn.map(\.slot)) where Self.places.indices.contains(place) {
-            guard let w = worn.last(where: { $0.slot == place }), let d = parts[joaat(String(format: "p_%@_%03d", Self.places[place], w.index))] else { continue }
+            guard let bone = bones.firstIndex(where: { $0.hasSuffix(Self.holds[place]) }), let w = worn.last(where: { $0.slot == place }), let d = parts[joaat(String(format: "p_%@_%03d", Self.places[place], w.index))] else { continue }
             let own = upload(Models.embedded(r, d))
-            finish(g, Models.meshes(r, d).map { var m = $0; m.bone = head; m.skinned = false; return m }) { own[joaat($0)] ?? tex[joaat($0)] }
+            finish(g, Models.meshes(r, d).map { var m = $0; m.bone = bone; m.skinned = false; return m }) { own[joaat($0)] ?? tex[joaat($0)] }
         }
         g.center = [0, 0, 0]; g.radius = 1.1
     }

@@ -89,7 +89,7 @@ import simd
 
     private func traffic(_ s: Shelf, _ dt: Float, _ playing: Bool) {
         struct Ride { let id: UUID, model: String, at: SIMD3<Float>, on: Bool, waited: Float }; var l: [Ride] = []
-        if stage.alive { for c in stage.crowd.cars { l.append(Ride(id: c.uid, model: c.look.isGmod ? "" : c.look.model, at: c.at, on: true, waited: c.waited)) } }
+        if stage.alive { for c in stage.crowd.cars + stage.crowd.boats { l.append(Ride(id: c.uid, model: c.look.isGmod ? "" : c.look.model, at: c.at, on: true, waited: c.waited)) } }
         for t in stage.things where t.kind == .car { if let c = stage.crowd.sent[t.id] { spots[t.id] = c.at; l.append(Ride(id: t.id, model: t.isGmod ? "" : t.model, at: c.at, on: !c.done, waited: c.waited)) }
             else if let f = stage.film { let k = f.keys[t.id] ?? [], q = f.state(t, stage.reel.time); spots[t.id] = q.at; l.append(Ride(id: t.id, model: t.isGmod ? "" : t.model, at: q.at, on: playing && k.count > 1 && k.contains { simd_distance($0.place, k[0].place) > 1 }, waited: 0)) } else { spots[t.id] = t.at } }
         let near = l.map { (simd_distance($0.at, eye), $0) }.filter { $0.0 < 95 }.sorted { $0.0 < $1.0 }.prefix(9), wet = stage.weather == .rain || stage.weather == .lightning

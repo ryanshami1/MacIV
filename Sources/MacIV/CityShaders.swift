@@ -111,6 +111,8 @@ fragment float4 cityFragment(VOut i [[stage_in]], bool front [[front_facing]], c
   float3 o = t.rgb * light + spec;
   if (d.mode == 3) o += t.rgb * i.color.rgb * d.spec.x * (d.pad == 1 ? night : mix(0.35, 1.0, night));
   if (d.tint.w > 1.5) { float rim = 1 - abs(dot(N, V)); o += float3(0.1, 0.45, 1.0) * (rim * rim * 0.7 + 0.08) * (length(c.amb0.rgb) + 0.15); }
+  // What a boat has under the water fades into it.
+  if (d.boneCount < 0 && c.eye.z > 0) o *= exp(min(i.world.z + c.eye.z, 0.0) * 9);
   float alpha = d.mode == 2 || d.mode == 3 ? t.a : 1; if (d.pad == 3) alpha = saturate(alpha + dot(spec, float3(0.03)));
   o = min(fogged(o, i.world, c, noise), 60.0);
   return float4(o, d.mode == 2 || d.mode == 3 && alpha < 1 ? alpha : 1);
@@ -119,7 +121,7 @@ fragment float4 cityFragment(VOut i [[stage_in]], bool front [[front_facing]], c
 struct SOut { float4 pos [[position]]; float2 uv; };
 vertex SOut shadowVertex(uint id [[vertex_id]], uint inst [[instance_id]], const device VIn* v [[buffer(0)]], constant float4x4& vp [[buffer(1)]], const device float4x4* bones [[buffer(2)]], constant Draw& d [[buffer(3)]], constant float4& eye [[buffer(4)]]) {
   VIn x = v[id]; float4x4 m;
-  if (d.skinned) { float4 w = float4(x.weights) / 255.0; w /= max(dot(w, float4(1)), 1e-3); int4 b = min(int4(x.bones), int4(d.boneCount - 1)); m = bones[b.x] * w.x + bones[b.y] * w.y + bones[b.z] * w.z + bones[b.w] * w.w; } else m = bones[inst];
+  if (d.skinned) { float4 w = float4(x.weights) / 255.0; w /= max(dot(w, float4(1)), 1e-3); int4 b = min(int4(x.bones), int4(abs(d.boneCount) - 1)); m = bones[b.x] * w.x + bones[b.y] * w.y + bones[b.z] * w.z + bones[b.w] * w.w; } else m = bones[inst];
   m[3].xyz -= eye.xyz * m[3].w; SOut o; o.pos = vp * (m * float4(float3(x.pos), 1)); o.pos.z = max(o.pos.z, 0.0); o.uv = float2(x.uv); return o;
 }
 fragment void shadowCut(SOut i [[stage_in]], texture2d<float> diff [[texture(0)]]) { if (diff.sample(wrapS, i.uv).a < 0.35) discard_fragment(); }

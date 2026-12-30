@@ -13,7 +13,8 @@ final class Roads: @unchecked Sendable {
     private var grid: [SIMD2<Int32>: [Int]] = [:]
     static let lane: Float = 5.4, cell: Float = 50
 
-    init(_ files: [String: FileEntry]) {
+    /// With `boats`, the ways over the water instead of the streets.
+    init(_ files: [String: FileEntry], boats: Bool = false) {
         var blobs: [(Int, Blob)] = []; for (n, f) in files where n.hasPrefix("nodes") && n.hasSuffix(".nod") { if let a = Int(n.dropFirst(5).dropLast(4)) { blobs.append((a, Blob(f.load()))) } }
         blobs.sort { $0.0 < $1.0 }; var base: [Int: (Int, Int)] = [:], n = 0
         for (a, b) in blobs { let c = b.int(0), l = b.int(12); guard b.count >= 16 + 32 * c + 8 * l else { continue }; base[a] = (n, c); n += c }
@@ -21,7 +22,7 @@ final class Roads: @unchecked Sendable {
         for (a, b) in blobs { guard let (first, c) = base[a] else { continue }; let ends = 16 + 32 * c, all = b.int(12)
             for i in 0..<c { let o = 16 + 32 * i, f = b.u32(o + 28), k = Int(f >> 16 & 15), l = b.short(o + 18), at = SIMD3<Float>(Float(b.i16(o + 20)) / 8, Float(b.i16(o + 22)) / 8, Float(b.i16(o + 24)) / 64), boat = f >> 25 & 1 == 1
                 let start = links.count
-                if !boat { for j in l..<max(l, min(l + k, all)) { let q = ends + 8 * j; guard let (f2, c2) = base[b.short(q)], b.short(q + 2) < c2 else { continue }; let w = Int(b.u8(q + 5)); links.append(Link(from: first + i, to: f2 + b.short(q + 2), out: w & 7, back: w >> 3 & 7, light: w >> 6, length: 0)) } }
+                if boat == boats { for j in l..<max(l, min(l + k, all)) { let q = ends + 8 * j; guard let (f2, c2) = base[b.short(q)], b.short(q + 2) < c2 else { continue }; let w = Int(b.u8(q + 5)); links.append(Link(from: first + i, to: f2 + b.short(q + 2), out: w & 7, back: w >> 3 & 7, light: w >> 6, length: 0)) } }
                 nodes.append(Node(at: at, first: start, count: links.count - start, boat: boat)); if k == 0, !boat { spots.append(first + i) } } }
         for i in links.indices { let l = links[i], d = simd_distance(nodes[l.from].at, nodes[l.to].at); links[i] = Link(from: l.from, to: l.to, out: l.out, back: l.back, light: l.light, length: max(0.1, d)) }
         // A light guards the junction it is nearest to, so only cars heading there stop.

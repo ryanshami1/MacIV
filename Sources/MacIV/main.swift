@@ -69,6 +69,7 @@ if args.count > 1, args[1] == "--missions" { CityCheck.missions() }
 if args.count > 1, args[1] == "--facing" { MainActor.assumeIsolated { CityCheck.facing() } }
 if args.count > 2, args[1] == "--sandbox" { let o = args[2]; Task { @MainActor in await CityCheck.sandbox(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--sound" { let o = args[2], h = args.count > 3 ? args[3] : ""; Task { @MainActor in await CityCheck.sound(o, h); exit(0) }; RunLoop.main.run() }
+if args.count > 2, args[1] == "--rides" { let o = args[2]; Task { @MainActor in await CityCheck.rides(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--play" { CityCheck.play(URL(fileURLWithPath: args[2])) }
 if args.count > 3, args[1] == "--faces" { let l = Array(args.dropFirst(2)); Task { @MainActor in await CityCheck.faces(l); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--clip" { let o = args[2]; Task { @MainActor in await CityCheck.clip(o); exit(0) }; RunLoop.main.run() }

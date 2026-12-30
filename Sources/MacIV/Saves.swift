@@ -14,7 +14,7 @@ struct SaveShelf: Sendable {
     init(_ s: [URL], _ h: URL) { slots = s; home = h }
 
     /// A saved game in one of the game's slots.
-    struct Slot: Identifiable, Equatable, Sendable { let url: URL, date: Date, save: Live.Save?, hash: String; var id: String { url.path }; var file: String { url.lastPathComponent }; var title: String { save?.title ?? "" } }
+    struct Slot: Identifiable, Equatable, Sendable { let url: URL, date: Date, save: Live.Save?, hash: String; var id: String { url.path }; var file: String { url.lastPathComponent }; var title: String { save?.title ?? "" }; var game: String { save.flatMap { $0.game == 0 ? nil : CompanionView.games[min(2, $0.game)] } ?? "" } }
     /// What is written next to a copy.
     struct Note: Codable, Equatable, Sendable { var name: String; let file: String, folder: String, saved: Date, made: Date, hash: String; var auto = false }
     struct Copy: Identifiable, Equatable, Sendable { let dir: URL, note: Note, save: Live.Save?; var id: String { dir.lastPathComponent } }
@@ -100,13 +100,13 @@ struct SavesView: View {
     }
     private func card(_ s: SaveShelf.Slot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("slot \(SaveShelf.number(s.file) ?? 0)").font(.plain(12)).opacity(0.85); Text(s.title.isEmpty ? "saved game" : s.title.lowercased()).font(.light(24)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text("slot \(SaveShelf.number(s.file) ?? 0)" + (s.game.isEmpty ? "" : ",  " + s.game)).font(.plain(12)).opacity(0.85); Text(s.title.isEmpty ? "saved game" : s.title.lowercased()).font(.light(24)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             Text(s.date.formatted(date: .abbreviated, time: .shortened)).font(.plain(13)); if let v = s.save { Text(Self.facts(v)).font(.plain(13)).opacity(0.9) }
-            HStack(spacing: 8) { Flat(title: desk.copies.contains { $0.note.hash == s.hash } ? "copy again" : "make a copy", icon: "doc.on.doc", color: .white.opacity(0.2)) { let n = s.title.isEmpty ? "my copy" : s.title.lowercased(); desk.work("copying") { try $0.keep(s.url, n); return "copied. click its name to change it" } }; Flat(title: "change it", icon: "pencil", color: .white.opacity(0.2)) { desk.said = ""; changing = s } }.disabled(desk.busy)
+            HStack(spacing: 8) { Flat(title: desk.copies.contains { $0.note.hash == s.hash } ? "copy again" : "make a copy", icon: "doc.on.doc", color: .white.opacity(0.2)) { let n = s.title.isEmpty ? "my copy" : s.title.lowercased(); desk.work("copying") { try $0.keep(s.url, n); return "copied. click its name to change it" } }; if s.game.isEmpty { Flat(title: "change it", icon: "pencil", color: .white.opacity(0.2)) { desk.said = ""; changing = s } } }.disabled(desk.busy)
         }.padding(14).frame(maxWidth: .infinity, alignment: .topLeading).background(Metro.cobalt)
     }
     nonisolated static func facts(_ v: Live.Save) -> String {
-        var p: [String] = []; if let x = v.value(0) { p.append("\(Int(x.rounded())) %") }; if let x = v.value(253) { p.append("\(Int(x)) missions") }; if let x = v.value(108) { p.append("$" + Int(x).formatted()) }; if let x = v.value(260) { p.append("day \(Int(x))") }; return p.joined(separator: ",  ")
+        var p: [String] = []; if let x = v.done { p.append("\(Int(x.rounded())) %") }; if let x = v.value(253) { p.append("\(Int(x)) missions") }; if let x = v.value(108) { p.append("$" + Int(x).formatted()) }; if let x = v.value(260) { p.append("day \(Int(x))") }; return p.joined(separator: ",  ")
     }
 }
 private struct CopyRow: View {

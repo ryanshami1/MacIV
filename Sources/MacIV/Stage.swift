@@ -108,9 +108,12 @@ final class Stage: @unchecked Sendable {
         if old == nil || simd_distance(roofAt, cam.eye) > 0.25 { roofAt = cam.eye; roofed = batches(t).contains { $0.indoors && ($0.above(cam.eye) ?? 99) < 30 } }
         let want: Float = roofed ? 1 : 0; inside = jumped ? want : inside + max(-0.05, min(0.05, want - inside)); last = (cam, t)
         let e = Self.E, o = Self.O; light.bloom *= o[0] + (e[0] - o[0]) * inside; light.grey *= o[1] + (e[1] - o[1]) * inside; let k = o[2] + (Self.K - o[2]) * inside
+        light.grey *= 1 - inside * Self.gloom(night, weather)   // the exposure evens out every room, so night and bad weather have to be put back
         let own = lights(t).map { l in var l = l; let c = SIMD3(l.color.x, l.color.y, l.color.z) / 0.12; l.color = .init(c * k, 1); return l }
         return CityLook(light: light, sun: TimeCycle.sun(hour), night: night, time: hour * 60, weather: weather, camera: cam, lamps: placeOf.indices.contains(i) ? places[placeOf[i]].lamps : nil, water: sea, nearWater: inside < 1, drift: Float(t), spots: own, reach: [6, 45, 340], jumped: jumped, lampPower: 1 - (1 - e[2]) * inside)
     }
+    /// How much darker a room is at night, or by day with no sun outside.
+    static func gloom(_ night: Float, _ w: Weather) -> Float { 0.42 * night + 0.14 * w.cover * (1 - night) }
     private var last: (cam: ViewCamera, t: Double)?, roofAt = SIMD3<Float>(repeating: 1e9), roofed = false, inside: Float = 0
     /// How strong a scene's own lights are next to the city's, and what a room does to glow, exposure and its lamps, which are tuned for streets. `O` is the same outdoors: glow, exposure and the scene's lights, so faces and sunlit ground don't burn out.
     private static let K: Float = 0.28, E: [Float] = [0.3, 0.95, 0.5], O: [Float] = [0.5, 0.95, 0.15]

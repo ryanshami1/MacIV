@@ -35,6 +35,10 @@ struct Station: Identifiable, @unchecked Sendable { let id: String, title: Strin
     enum Kind: Hashable, Sendable { case show, advert, news(Int) }
     /// What plays in the breaks: only on the stations for which the game itself lists adverts. The mixes, the ambient stations and public radio have none.
     var adverts: [Track] = [], news: [Track] = []
+    /// The same station in another part of the game, with songs of its own. It is chosen on the station's page.
+    var others: [Station] = [], part = ""
+    var versions: [Station] { others.isEmpty ? [] : [self] + others }
+    func holds(_ id: String?) -> Bool { id == self.id || others.contains { $0.id == id } }
     private static let known: [String: (String, String)] = ["radio_afro_beat": ("if99", "international funk"), "radio_babylon": ("tuff gong", "reggae"), "radio_beat_95": ("the beat 102.7", "new york hip hop"), "radio_bobby_konders": ("massive b", "dancehall"), "radio_classical_ambient": ("the journey", "ambient"), "radio_dance_mix": ("electro-choc", "electro"), "radio_dance_rock": ("radio broker", "new rock"), "radio_fusion_fm": ("fusion fm", "jazz fusion"), "radio_hardcore": ("l.c.h.c.", "hardcore"), "radio_jazz_nation": ("jnr", "jazz"), "radio_k109_the_studio": ("k109 the studio", "disco"), "radio_lazlow": ("integrity 2.0", "talk"), "radio_liberty_rock": ("liberty rock radio", "classic rock"), "radio_ny_classics": ("the classics", "old hip hop"), "radio_plr": ("public liberty radio", "talk"), "radio_ramjamfm": ("ram jam fm", "reggae and dub"), "radio_san_juan_sounds": ("san juan sounds", "latin"), "radio_the_vibe": ("the vibe 98.8", "soul"), "radio_vcfm": ("vice city fm", "the eighties"), "radio_vladivostok": ("vladivostok fm", "eastern europe"), "radio_wktt": ("wktt", "talk"), "radio_meditation": ("self-actualization fm", "relaxing")]
     /// The game's own logo for each station, by the name of its picture.
     private static let marks = ["afro_beat": "if99", "babylon": "tuffgong", "beat_95": "beat", "bobby_konders": "massiveb", "classical_ambient": "thejourney", "dance_mix": "electrochoc", "dance_rock": "radiobroker", "fusion_fm": "fusion", "hardcore": "lchc", "jazz_nation": "jnr", "k109_the_studio": "k109", "lazlow": "integrity", "liberty_rock": "lrr", "meditation": "selfactualizationfm", "ny_classics": "theclassics", "plr": "plr", "ramjamfm": "ramjamfm", "san_juan_sounds": "sanjuan", "the_vibe": "thevibe", "vcfm": "vicecityfm", "vladivostok": "vladivostok", "wktt": "wktt"]
@@ -98,6 +102,9 @@ struct Station: Identifiable, @unchecked Sendable { let id: String, title: Strin
             if songs.isEmpty { songs = talk; talk = [] }; guard !songs.isEmpty else { continue }
             let k = known[id] ?? (id.replacingOccurrences(of: "ep1_", with: "").replacingOccurrences(of: "ep2_", with: "").replacingOccurrences(of: "radio_", with: "").replacingOccurrences(of: "_", with: " "), f.hasPrefix("TLAD") ? "the lost and damned" : f.hasPrefix("TBoGT") ? "gay tony" : ""); out.append(Station(id: f + "/" + id, title: k.0, about: k.1, songs: songs.sorted { $0.name < $1.name }, talk: talk.sorted { $0.name < $1.name })); let own = id.replacingOccurrences(of: "radio_", with: "")
             if f == "pc/audio/sfx", selling.contains(own) { out[out.count - 1].adverts = extra.adverts.filter { (own == "vladivostok" || !$0.name.contains("russian")) && (own == "san_juan_sounds" || !$0.name.contains("spanish")) }; out[out.count - 1].news = extra.news } } }
+        // Gay Tony's Vladivostok FM is one long mix, which lies among the episode's other sounds.
+        let club = "TBoGT/pc/audio/sfx/EP2_SFX.rpf"; if let k = out.firstIndex(where: { $0.id == "pc/audio/sfx/radio_vladivostok" }), let (f, e) = lib.table(club).first(where: { ($0.key.hasPrefix("#") ? UInt32($0.key.dropFirst()).flatMap { banks[$0] } ?? "" : $0.key).lowercased() == "eurobeat_mix" }), let i = SoundTrack.info(e) {
+            out[k].part = "gta iv"; out[k].others = [Station(id: "TBoGT/pc/audio/sfx/radio_vladivostok", title: out[k].title, about: "club music", songs: [Track(pack: club, file: f, name: "EUROBEAT_MIX", title: "eurobeat mix", artist: "", song: "eurobeat mix", length: i.duration)], talk: [], part: "gay tony")] }
         return out.sorted { $0.title < $1.title }
     }
     static func plain(_ s: String) -> String { String(s.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isASCII && ($0.isLetter || $0.isNumber) }) }
@@ -119,6 +126,11 @@ struct Station: Identifiable, @unchecked Sendable { let id: String, title: Strin
     func read(_ l: GameLibrary) { guard lib !== l else { return }; stop(); lib = l; stations = []; Task { let s = await Task.detached(priority: .userInitiated) { Station.all(l) }.value; if lib === l { stations = s
             // For tests: opens a station by itself, without a sound.
             let a = CommandLine.arguments; if a.contains("--mute") { volume = 0 }; if let i = a.firstIndex(of: "--station"), i + 1 < a.count, let x = s.first(where: { $0.title == a[i + 1] }) { tune(x); open = true } }; let p = await Task.detached(priority: .utility) { Station.logos(l) }.value; if lib === l { logos = p } } }
+    /// Turns a station on in the version that was heard last.
+    func pick(_ s: Station) { let k = UserDefaults.standard.string(forKey: "version " + s.id); tune(s.others.first { $0.id == k } ?? s) }
+    /// Another version of the station that is on.
+    func turn(to id: String) { guard let s = stations.first(where: { $0.holds(id) }), let v = s.versions.first(where: { $0.id == id }), v.id != on?.id else { return }; if !CommandLine.arguments.contains("--unsaved") { UserDefaults.standard.set(id, forKey: "version " + s.id) }; tune(v) }
+    var versions: [Station] { stations.first { $0.holds(on?.id) }?.versions ?? [] }
     func tune(_ s: Station) {
         stop(); on = s; order = plan(s); start(); let t = turn; next(joining: true); fill(t); voice.set(true)
         if !s.news.isEmpty, let ask { Task { if let p = await Task.detached(priority: .utility, operation: ask).value, p != passed { passed = p; if t == turn, on != nil { order = plan(s) } } } }
@@ -188,10 +200,10 @@ struct RadioView: View {
     private static let colors = [Metro.cobalt, Metro.magenta, Metro.emerald, Metro.orange, Metro.violet, Metro.teal, Metro.cyan, Metro.steel]
     var body: some View {
         if radio.stations.isEmpty { Loading(text: "finding the stations").frame(maxWidth: .infinity, maxHeight: .infinity) }
-        else if radio.open, let s = radio.on { NowPlaying(radio: radio, station: s, color: Self.colors[(radio.stations.firstIndex { $0.id == s.id } ?? 0) % Self.colors.count]) }
-        else { ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) { ForEach(Array(radio.stations.enumerated()), id: \.element.id) { i, s in Button { if radio.on?.id != s.id { radio.tune(s) }; radio.open = true } label: {
-            VStack(alignment: .leading, spacing: 2) { HStack(alignment: .top) { Image(systemName: radio.on?.id == s.id ? "waveform" : "radio").font(.system(size: 24, weight: .light)); Spacer(); if let l = radio.logos[s.logo] { Image(decorative: l, scale: 1).resizable().scaledToFit().frame(width: 100, height: 50) } }; Spacer(); Text(s.title).font(.light(21)).lineLimit(2); Text(s.about).font(.plain(12)).opacity(0.85).lineLimit(1) }
-                .foregroundStyle(.white).padding(12).frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120, alignment: .leading).background(Self.colors[i % Self.colors.count]).overlay(Rectangle().strokeBorder(.white, lineWidth: radio.on?.id == s.id ? 3 : 0)) }.buttonStyle(Press()).accessibilityLabel(s.title + ", " + s.about) } }.padding(.horizontal, 28).padding(.bottom, 24) } }
+        else if radio.open, let s = radio.on { NowPlaying(radio: radio, station: s, color: Self.colors[(radio.stations.firstIndex { $0.holds(s.id) } ?? 0) % Self.colors.count]) }
+        else { ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) { ForEach(Array(radio.stations.enumerated()), id: \.element.id) { i, s in Button { if radio.on == nil || !s.holds(radio.on?.id) { radio.pick(s) }; radio.open = true } label: {
+            VStack(alignment: .leading, spacing: 2) { HStack(alignment: .top) { Image(systemName: radio.on != nil && s.holds(radio.on?.id) ? "waveform" : "radio").font(.system(size: 24, weight: .light)); Spacer(); if let l = radio.logos[s.logo] { Image(decorative: l, scale: 1).resizable().scaledToFit().frame(width: 100, height: 50) } }; Spacer(); Text(s.title).font(.light(21)).lineLimit(2); Text(s.about).font(.plain(12)).opacity(0.85).lineLimit(1) }
+                .foregroundStyle(.white).padding(12).frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120, alignment: .leading).background(Self.colors[i % Self.colors.count]).overlay(Rectangle().strokeBorder(.white, lineWidth: radio.on != nil && s.holds(radio.on?.id) ? 3 : 0)) }.buttonStyle(Press()).accessibilityLabel(s.title + ", " + s.about) } }.padding(.horizontal, 28).padding(.bottom, 24) } }
     }
 }
 /// The station that is on, as one page: a big square cover, the song, where it is, and what comes next.
@@ -213,6 +225,7 @@ private struct NowPlaying: View {
     }
     private var rest: some View {
         VStack(alignment: .leading, spacing: 16) {
+            let v = radio.versions; if !v.isEmpty { Pivot(items: v.map { ($0.id, $0.part) }, pick: Binding { station.id } set: { radio.turn(to: $0) }, size: 20) }
             VStack(alignment: .leading, spacing: 2) { Text(name).font(.system(size: 38, weight: .thin)).lineLimit(3).fixedSize(horizontal: false, vertical: true); Text(who).font(.plain(18)).foregroundStyle(Metro.dim).lineLimit(2) }
             VStack(spacing: 2) { let long = radio.now?.length ?? 0; Scrub(value: min(radio.time, long), total: max(1, long)) { radio.seek($0) }.disabled(radio.held).opacity(radio.held ? 0.4 : 1); HStack { Text(radio.time.clock); Spacer(); Text(long.clock) }.font(.plain(12)).monospacedDigit().foregroundStyle(Metro.dim) }
             HStack(spacing: 18) { Round(icon: "backward.end.fill", size: 48, help: "back") { radio.back() }.disabled(radio.held).opacity(radio.held ? 0.3 : 1); Round(icon: radio.paused ? "play.fill" : "pause.fill", size: 68, on: true, help: radio.paused ? "go on" : "pause") { radio.pause(!radio.paused) }; Round(icon: "forward.end.fill", size: 48, help: "next") { radio.skip() }.disabled(radio.held).opacity(radio.held ? 0.3 : 1); Spacer(minLength: 0); Round(icon: "stop.fill", size: 40, help: "radio off") { radio.open = false; radio.stop() }; Round(icon: "square.grid.2x2", size: 40, help: "all stations") { radio.open = false } }

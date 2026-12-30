@@ -155,8 +155,12 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         func scan(_ m: GPUMesh, _ at: simd_float4x4?) { let v = m.vb.contents().assumingMemoryBound(to: Vertex.self); for i in 0..<m.vertexCount { let z = at.map { ($0 * SIMD4<Float>(v[i].px, v[i].py, v[i].pz, 1)).z } ?? v[i].pz; low = min(low, z) } }
         if kind == .car, let s = g.skeleton, !g.wheel.isEmpty { for b in g.wheelBones where b < s.bind.count { for w in g.wheel { scan(w, s.bind[b]) } } }
         else { for m in g.meshes where !m.blended || kind == .object { scan(m, kind == .object || m.skinned ? nil : g.skeleton.flatMap { m.bone < $0.bind.count ? $0.bind[m.bone] : nil }) } }
+        // A boat lies in the water, not on it.
+        if kind == .car, low.isFinite, g.boat { return low * 0.15 }
         return low.isFinite ? low : 0
     }
+    /// How high the water stands at a place, if there is any.
+    func water(_ p: SIMD3<Float>) -> Float? { for i in stride(from: 0, to: wet.count - 5, by: 6) { let a = wet[i], b = wet[i + 5]; if p.x >= min(a.x, b.x), p.x <= max(a.x, b.x), p.y >= min(a.y, b.y), p.y <= max(a.y, b.y) { return a.z } }; return nil }
     func clip(_ t: Thing, _ act: String? = nil) -> AnimClip? { let id = act ?? t.act; if let i = id.lastIndex(of: "/") { return clip(String(id[..<i]), String(id[id.index(after: i)...])) }; return Act.all.first { $0.id == id }.flatMap { let w = Self.female(t.model) ? $0.woman : $0.man; return clip(w.0, w.1) } }
     func clip(_ file: String, _ name: String) -> AnimClip? {
         let w = (file, name), k = w.0 + "/" + w.1; if let c = clips[k] { return c }
@@ -198,7 +202,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     func restyle() { edit { if $0.kind == .car, !$0.isGmod { $0.paint = Self.paint(assets.lib) } else { $0.look = Int.random(in: 1..<10000) } } }
     static func paint(_ l: GameLibrary) -> [Int] { let n = max(1, l.carColors.count), a = Int.random(in: 0..<n); return [a, Bool.random() ? a : Int.random(in: 0..<n)] }
     func add(_ c: Choice, at p: SIMD3<Float>) {
-        var t = Thing(kind: c.kind, model: c.model, episode: c.episode, x: p.x, y: p.y, z: p.z, turn: c.kind == .person ? camera.yaw + .pi : camera.yaw + .pi / 2, paint: c.kind == .car ? Self.paint(assets.lib) : [], look: c.kind == .person && c.model.dropFirst().first == "_" ? Int.random(in: 0..<10000) : 0); if t.kind == .car { t.drive = "auto"; if let r = crowd.roads, let l = r.lane(p, facing: Crowd.heading(t.turn), within: 5) { t.turn = Crowd.yaw(r.along(l.link)) } }
+        var t = Thing(kind: c.kind, model: c.model, episode: c.episode, x: p.x, y: p.y, z: p.z, turn: c.kind == .person ? camera.yaw + .pi : camera.yaw + .pi / 2, paint: c.kind == .car ? Self.paint(assets.lib) : [], look: c.kind == .person && c.model.dropFirst().first == "_" ? Int.random(in: 0..<10000) : 0); if t.kind == .car { t.drive = "auto"; if let q = crowd.berth(t) { t.at = q.0; t.turn = q.1 } else if let r = crowd.roads, let l = r.lane(p, facing: Crowd.heading(t.turn), within: 5) { t.turn = Crowd.yaw(r.along(l.link)) } }
         if t.kind == .car { home[t.id] = (t.at, t.turn); if quest != nil { t.drive = "park" } }; change { things.append(t); chosen = t.id; send(t) }
     }
 
@@ -303,7 +307,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
                 var shift = (c.vector(f, Track.moverPosition) ?? .zero) * (s.borrowed?.scale ?? 1); if (t.act == "walk" || t.act == "run") { shift.y = 0 }; let spin = c.rotation(f, Track.moverRotation); body = trs(shift, spin ?? simd_quatf(angle: 0, axis: [0, 0, 1])) }
             let item = SceneItem(model: g, world: trs(at - [0, 0, foot], simd_quatf(angle: turn, axis: [0, 0, 1])) * body, pose: pose, isWorld: t.kind == .object, chosen: t.id == chosen && !posing); if posing, t.id == chosen, let s = g.skeleton { remember(s, item) }; return item
         }
-        if alive { items += crowd.items() }
+        items += crowd.riders(); if alive { items += crowd.items() }
         return SceneFrame(frame: FrameU(), items: items, batches: batches, city: look)
     }
 

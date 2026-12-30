@@ -34,6 +34,8 @@ final class TVFeed: @unchecked Sendable {
         guard let r = sound?.rate else { return }; ear = lead > 0 && s < lead + 0.1 ? 0 : max(0, Int((s - lead) * film.rate) - 2); let have = ear == 0 ? 0 : Double(ear) / film.rate + lead; skip = Int((s - have) * r)
         while next < from { if let p = film.packet(next) { picture.read(p.picture) }; next += 1 }
     }
+    /// The next picture alone, and whether the film is over after it. For a set that is only looked at.
+    func look() -> (CGImage?, Bool) { guard next < film.frames else { return (nil, true) }; if let p = film.packet(next) { picture.read(p.picture) }; next += 1; return (picture.image(), next >= film.frames) }
     func piece(_ n: Int) -> Piece {
         var shots: [Shot] = [], l: [Float] = [], r: [Float] = []; let stop = min(film.frames, next + n)
         while next < stop { if let p = film.packet(next) { picture.read(p.picture); if let i = picture.image() { shots.append(Shot(time: Double(next) / film.rate, image: i)) } }; next += 1 }

@@ -153,13 +153,13 @@ final class CityRenderer: @unchecked Sendable {
         var bound: ObjectIdentifier?, picked = false
         func mesh(_ e: MTLRenderCommandEncoder, _ g: GPUMesh, _ u0: DrawU, _ n: Int, pictures: Bool) {
             var d = u0; if picked { d.tint.w = 2 }; e.setVertexBytes(&d, length: MemoryLayout<DrawU>.stride, index: 3); e.setVertexBuffer(g.vb, offset: 0, index: 0)
-            if pictures { e.setFragmentBytes(&d, length: MemoryLayout<DrawU>.stride, index: 3); if let t = g.diffuse, bound != ObjectIdentifier(t) { e.setFragmentTexture(t, index: 0); bound = ObjectIdentifier(t) }; if let t = g.normal { e.setFragmentTexture(t, index: 1) }; if let t = g.spec { e.setFragmentTexture(t, index: 2) } }
+            if pictures { if g.screen { Telly.shared.seen() }; e.setFragmentBytes(&d, length: MemoryLayout<DrawU>.stride, index: 3); if let t = g.diffuse, bound != ObjectIdentifier(t) { e.setFragmentTexture(t, index: 0); bound = ObjectIdentifier(t) }; if let t = g.normal { e.setFragmentTexture(t, index: 1) }; if let t = g.spec { e.setFragmentTexture(t, index: 2) } }
             e.drawIndexedPrimitives(type: .triangle, indexCount: g.count, indexType: .uint16, indexBuffer: g.ib, indexBufferOffset: 0, instanceCount: n); draws += 1
         }
         func each(_ p: Ready, _ e: MTLRenderCommandEncoder, _ want: (GPUMesh) -> Bool, _ go: (GPUMesh, DrawU) -> Void) {
             picked = p.item.chosen; defer { picked = false }
-            for g in p.item.model.meshes where want(g) { var d = g.u
-                if g.skinned, p.skin != nil { d.skinned = 1; d.boneCount = Int32(p.rigid.count); e.setVertexBuffer(p.skin, offset: 0, index: 2) } else { if p.item.hidden.contains(g.bone) { continue }; var m = p.rigid[min(p.skin == nil ? 0 : g.bone, p.rigid.count - 1)]; e.setVertexBytes(&m, length: 64, index: 2) }
+            for g in p.item.model.meshes where want(g) { var d = g.u; if p.item.model.boat { d.boneCount = -1 }
+                if g.skinned, p.skin != nil { d.skinned = 1; d.boneCount = Int32(p.item.model.boat ? -p.rigid.count : p.rigid.count); e.setVertexBuffer(p.skin, offset: 0, index: 2) } else { if p.item.hidden.contains(g.bone) { continue }; var m = p.rigid[min(p.skin == nil ? 0 : g.bone, p.rigid.count - 1)]; e.setVertexBytes(&m, length: 64, index: 2) }
                 go(g, d) }
             for g in p.item.model.wheel where want(g) { for b in p.item.model.wheelBones where !p.item.hidden.contains(b) && b < p.rigid.count { var m = p.rigid[b]; if m.columns.3.x.isNaN { continue }; e.setVertexBytes(&m, length: 64, index: 2); go(g, g.u) } }
         }

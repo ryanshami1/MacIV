@@ -20,6 +20,8 @@ extension CityCheck {
             r.stop(); let o = Radio.order(x) { [x.adverts[0], x.news[0]] }; check(o.contains { x.talk.contains($0) } && o.contains { $0.kind == .advert }, "\(o.filter { x.talk.contains($0) }.count) words from the host among \(x.songs.count) songs") }
         // No way past a break.
         if let x = r.stations.first(where: { !$0.adverts.isEmpty }) { r.tune(x); for _ in 0..<12 where !r.held { r.skip(); try? await Task.sleep(for: .milliseconds(400)) }; let a = r.now; check(r.held, "\(x.title): a break comes, \(a?.name ?? "")"); r.skip(); r.back(); r.seek(60); if let n = r.upcoming.first { r.go(n) }; try? await Task.sleep(for: .milliseconds(500)); check(r.now == a && r.time < 5, "and can't be skipped"); r.stop() }
+        // Gay Tony's Vladivostok, chosen on the station's page.
+        if let x = r.stations.first(where: { $0.title == "vladivostok fm" }), let v = x.others.first { r.tune(x); r.turn(to: v.id); var top: Float = 0; for _ in 0..<10 { try? await Task.sleep(for: .milliseconds(250)); top = max(top, r.peak) }; check(r.on?.id == v.id && r.now == v.songs[0] && top > 0.05 && r.versions.map(\.part) == ["gta iv", "gay tony"] && !v.logo.isEmpty, "vladivostok fm in gay tony: \(v.songs[0].song), \(v.songs[0].length.clock), loudest \(top)"); r.turn(to: x.id); check(r.on?.id == x.id, "and back to gta iv's"); r.stop() } else { check(false, "gay tony's vladivostok fm") }
         let b = Radio.bulletin(r.stations.first { !$0.news.isEmpty }?.news ?? [], ["roman1", "roman2", "vlad4"], []); check(b?.kind == .news(9), "after vlad4 the news is \(b?.name ?? "none")")
         print(bad == 0 ? "all fine" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }

@@ -18,10 +18,21 @@ import simd
     var quiet = false { didSet { audio.volume = muted || quiet ? 0 : 1 } }
     private(set) var stage: Stage?
     private(set) var time = 0.0
-    /// The city's light, with shadows, sky and sea; without it the scene is lit in a plain way. The game's files don't say at what time a scene plays, so that is the user's choice.
+    /// The city's light, with shadows, sky and sea; without it the scene is lit in a plain way. The game's files don't say at what time a scene plays, so that is the user's choice, kept for each scene. A scene without one has the usual time and weather.
     @Published var effects = CutscenePlayer.kept("sceneEffects", true) { didSet { keep("sceneEffects", effects) } }
-    @Published var hour = CutscenePlayer.kept("sceneHour", Float(12)) { didSet { keep("sceneHour", hour) } }
-    @Published var weather = Weather(rawValue: CutscenePlayer.kept("sceneWeather", 0)) ?? .extraSunny { didSet { keep("sceneWeather", weather.rawValue) } }
+    @Published var hour: Float { didSet { if hour != oldValue { choose() } } }
+    @Published var weather: Weather { didSet { if weather != oldValue { choose() } } }
+    /// Whether this scene has a time and weather of its own.
+    @Published private(set) var own = false
+    private var settling = false
+    private static var usual: (Float, Weather) { (kept("sceneHour", Float(12)), Weather(rawValue: kept("sceneWeather", 0)) ?? .extraSunny) }
+    static func sky(_ id: String, in all: [String: [Float]]) -> (Float, Weather)? { guard let v = all[id], v.count == 2, (0..<24).contains(v[0]), let w = Weather(rawValue: Int(max(0, min(99, v[1])))) else { return nil }; return (v[0], w) }
+    private static var skies: [String: [Float]] { (kept("sceneSkies", [String: [Double]]()) as [String: [Double]]).mapValues { $0.map(Float.init) } }
+    private func choose() { guard !settling else { return }; own = true; var s = Self.skies; s[cut.id] = [hour, Float(weather.rawValue)]; keep("sceneSkies", s.mapValues { $0.map(Double.init) }) }
+    /// Back to the usual time and weather.
+    func forgetSky() { settling = true; (hour, weather) = Self.usual; settling = false; own = false; var s = Self.skies; s[cut.id] = nil; keep("sceneSkies", s.mapValues { $0.map(Double.init) }) }
+    /// Makes this the usual one, for every scene that has none of its own.
+    func useEverywhere() { keep("sceneHour", hour); keep("sceneWeather", weather.rawValue); own = false; var s = Self.skies; s[cut.id] = nil; keep("sceneSkies", s.mapValues { $0.map(Double.init) }) }
     private static var tests: Bool { CommandLine.arguments.contains("--unsaved") }
     private static func kept<T>(_ k: String, _ usual: T) -> T { tests ? usual : UserDefaults.standard.object(forKey: k) as? T ?? usual }
     private func keep(_ k: String, _ v: Any) { if !Self.tests { UserDefaults.standard.set(v, forKey: k) } }
@@ -48,7 +59,7 @@ import simd
     var missing: [String] { stage?.missing ?? [] }
 
     init(_ c: Cutscene, _ assets: Assets, autoplay: Bool = true) {
-        cut = c; lines = assets.lib.subtitles(c)
+        cut = c; lines = assets.lib.subtitles(c); let mine = Self.sky(c.id, in: Self.skies); (hour, weather) = mine ?? Self.usual; own = mine != nil
         Task { [weak self] in
             let say: @Sendable (String) -> Void = { s in Task { @MainActor in if self?.status != nil { self?.status = "loading " + s } } }
             async let sound = Task.detached(priority: .userInitiated) { Sound.timeline(c) }.value

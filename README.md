@@ -126,7 +126,7 @@ MacIV finds the game in Steam's folder, CrossOver bottles and Sikarugir wrappers
 
 The Controls menu has the same things, plus restart, speed, subtitles, sound and full screen.
 
-**Light and weather:** the sun button switches between *city light* (shadows, sky and sea) and *plain light*, and sets the time and weather. The game's files don't say when a scene plays, so it starts at noon on a clear day.
+**Light and weather:** the sun button switches between *city light* (shadows, sky and sea) and *plain light*, and sets the time and weather. The game's files don't say when a scene plays, so it starts at noon on a clear day. What you choose is remembered for that cutscene; *use for all scenes* sets it for every other one too.
 
 **Save a clip:** press the scissors and choose *start here* and *end here*. The video uses the scene's camera. To use your own, press *fly the camera*: the piece plays while you fly, and stops by itself. *Save video* makes an `.mp4` in 720p, 1080p or 4K, with the sound and subtitles if they are on.
 
@@ -134,10 +134,11 @@ The Controls menu has the same things, plus restart, speed, subtitles, sound and
 
 ## Sandbox
 
-The whole city, lit the way GTA IV lights it. At night the streets glow from its lamps and windows. Traffic follows the game's own road map and stops at its traffic lights, and each neighbourhood has the people and cars the game gives it at that hour. The button with the walking figure turns them off.
+The whole city, lit the way GTA IV lights it. At night the streets glow from its lamps and windows. Traffic follows the game's own road map and stops at its traffic lights, boats keep to the water, the subway and the cable cars run on their own lines and stop at the stations, and each neighbourhood has the people and cars the game gives it at that hour. The button with the walking figure turns them off.
 
 - **Add things:** pick a car, person or object on the right and click where it goes. Drag to move it.
 - **Cars** drive by themselves. To choose the way, pick *my path*, click points on the road and press *drive*. End near the start and the car goes round and round. *Parked* keeps it where it is.
+- **Motorbikes, boats and trains** are in the same list. A motorbike rides like a car, a boat goes where you put it on the water, and a train goes onto the nearest rails.
 - **People** can walk, run, dance, phone, text, smoke, lean and sit. *Moves* lists all of the game's other animations.
 - **Pose** a person with the figure button: drag a dot to move that limb, scroll to twist it.
 - **Map:** the round map is the game's own. Click it for the whole city, then click a place to go there.
@@ -166,7 +167,7 @@ Scenes save by themselves in `~/Library/Application Support/MacIV/Scenes`. Your 
 - **Weapons:** change the damage, range, firing speed, magazine, ammunition, reloading, accuracy and push of every weapon in the three games. *Back to normal* undoes it. *Try it in the game* and *use all changed weapons in Liberty Pro Max* work as they do for cars.
 
 - **Wardrobe:** dress Niko, Johnny or Luis in the clothes from the game. They wear them in the sandbox, in your own scenes and when you play the sandbox in the game.
-- **Radio:** choose a station from your own game and keep listening on every page. It pauses when a cutscene or the game starts. Hosts and jingles come between the songs, and so do the game's adverts and Weazel News, which can't be skipped. The news follows your own story, as far as your newest save. Stations that are one long mix, such as The Beat 102.7 and Massive B, play without breaks.
+- **Radio:** choose a station from your own game and keep listening on every page. It pauses when a cutscene or the game starts. Hosts and jingles come between the songs, and so do the game's adverts and Weazel News, which can't be skipped. The news follows your own story, as far as your newest save. Vladivostok FM can also play the music it has in The Ballad of Gay Tony. Stations that are one long mix, such as The Beat 102.7 and Massive B, play without breaks.
 - **tw@:** sit down at an internet café. The desktop, the browser and all of the game's websites are laid out from your own game's files, in its own lettering, with its scripts, sounds and ringtone previews, and with the café's music. Click *WEB*, or click the address box and type an address. The emails and the news come from your newest save. Nothing you click changes the save, and nothing comes from the real internet.
 
 Your game's files stay as they are.
@@ -218,7 +219,7 @@ i4 is MacIV for iPhone and iPad: each story as one long film that goes on where 
 1. In MacIV, open the page **i4** and press *turn on*. It shows a code.
 2. Open i4 on the same Wi-Fi, pick your Mac and type the code.
 
-**While you play:** keep MacIV open with i4 turned on and play GTA IV in Liberty Pro Max. i4's page *companion* is then a second screen: a live map with you on it, your way so far, where you left your car and a marker of your own, and your money, story progress and stats from your newest save. Games started from MacIV also show the song in the car.
+**While you play:** keep MacIV open with i4 turned on and play GTA IV in Liberty Pro Max. i4's page *companion* is then a second screen: a live map with you on it, your way so far, where you left your car and a marker of your own, and your money, story progress and stats from your newest save. If you also have saves of the episodes, choose the story at the top. Games started from MacIV also show the song in the car.
 
 The map has the people who give you missions and the shops and safehouses you have unlocked. Tap a person for their picture, who they are and what each of their missions is about. *lcpd* is the computer from the game's police cars: search the records by name and see which of the 30 most wanted you have dealt with.
 
@@ -306,6 +307,7 @@ Run these as `.build/release/MacIV <check>`. Folders must already exist.
 | `--phone` | presses its way through the phone's menus with what is in your saves, and checks the texts, key tones, ringtones, themes and photos |
 | `--tv` | plays every TV channel, checks that sound and picture fit together, and looks for the shows on stage |
 | `--extras <folder>` | checks car tuning, clothes, radio and the car tracker, and takes pictures of the clothes |
+| `--rides <folder>` | rides motorbikes, sails boats, runs ten minutes of trains, and checks the TVs in the rooms and what people wear on their wrists |
 | `--sandbox <folder>` | places, moves and undoes things as the page does, and takes a photo |
 | `--crowd <folder>` | watches traffic and people in four neighbourhoods |
 | `--film <folder>` | makes, plays, saves and exports a small scene, and checks car paths and posing |

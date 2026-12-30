@@ -17,17 +17,16 @@ Checked against The Complete Edition: 344 cutscenes (GTA IV, The Lost and Damned
 ## Not drawn yet, in any cutscene
 
 - particle effects (smoke, fire, blood, muzzle flashes) and falling rain
-- watches and bracelets that the game adds to a character as separate pieces (hats, glasses and earpieces do show)
-- pictures on TV screens, which stay white
+- the picture on computers, cash machines and other screens that the game draws itself, which stay dark. TVs show a programme from the game, but not the one the scene had
 - vehicle paint may not be the colour the game picks
 
-The game's files don't say at what time or in what weather a cutscene plays, so *city light* starts at noon on a clear day and the brightness of lamps in rooms is MacIV's own choice. Rooms don't get darker at night. *Plain light* has no shadows, sky or sea.
+The game's files don't say at what time or in what weather a cutscene plays, so *city light* starts at noon on a clear day until you choose something else for that scene. How bright lamps are in rooms, and how much darker rooms get at night, is MacIV's own choice. *Plain light* has no shadows, sky or sea.
 
 A few characters jump for a single frame in the game's own data, for example in `TBoGT/bh02_ba`. MacIV plays that as it is.
 
 ## Sandbox and scenes
 
-- Traffic has cars only: no motorbikes, boats, trains or helicopters. Parked cars leave out spaces that are in a driving lane.
+- There are no helicopters or planes in the air. Trains and boats go through anything in their way, and nobody gets on or off a train. Only boats, cars and motorbikes have someone at the wheel you can see. Parked cars leave out spaces that are in a driving lane.
 - People mostly keep to the pavement, but some cross away from the crossings and don't wait for the lights. Cars brake for them.
 - People get past walls by stepping aside or turning round, so now and then someone brushes a railing or a bench.
 - Nobody falls over or gets hurt: there is no physics.
@@ -50,8 +49,8 @@ A few characters jump for a single frame in the game's own data, for example in 
 - Garry's Mod models can't be used.
 - It only gets files while it is open on the screen.
 - A cutscene waits until the city around it is there. The first time in a new part of the city that can be over 300 MB, so it takes a while on slow Wi-Fi; after that it is on the device.
-- The companion's place comes from Liberty Pro Max's log, which has a new one only every few seconds; in between the map glides. Money and stats are as of the last save, and only GTA IV's saves are read, not the episodes'. A marker on the phone isn't set in the game.
-- The missions, unlocked places and most wanted on the companion are read from saves of the complete edition's GTA IV story. The map shows where a person usually waits; the game decides when they are there. On the police computer, *current crimes* and *backup* need the game itself, and a photo search isn't possible, so these answer with the game's own error messages.
+- The companion's place comes from Liberty Pro Max's log, which has a new one only every few seconds; in between the map glides. Money and stats are as of the last save. A marker on the phone isn't set in the game.
+- The missions, unlocked places and most wanted on the companion are read from saves of the complete edition's GTA IV story. The episodes' saves show their progress, money and stats, and can't be changed with *change it*; this was tested with made-up saves, not yet with real ones. The map shows where a person usually waits; the game decides when they are there. On the police computer, *current crimes* and *backup* need the game itself, and a photo search isn't possible, so these answer with the game's own error messages.
 - The radio's long mixes don't show their single songs: the game's files that MacIV can read don't say when each starts.
 - The missions themselves can't be played in it. Liberty Pro Max can be installed next to it for that (optional, experimental, see the README), but the two don't work together: it has its own saves, which don't sync through iCloud with a free Apple account.
 - The optional Liberty Pro Max was only tried on an iPhone 17e, and only its first minutes.
