@@ -30,7 +30,7 @@ nav a[aria-current] { color: var(--text); }
 
 main { flex: 1; padding: 18px var(--edge) 56px; }
 section + section { margin-top: 72px; }
-.js section { display: none; margin-top: 0; }
+.js section { display: none; margin-top: 0; scroll-margin-top: 100vh; }
 .js section.on { display: block; }
 .moved section.on { animation: slide .55s var(--ease); }
 @keyframes slide { from { transform: translateX(calc(var(--from, 1) * 140px)); opacity: 0; } }
@@ -73,11 +73,43 @@ ol li::before { content: counter(s); display: block; font-size: 44px; font-weigh
 .go.second { background: var(--panel); }
 .go:hover { box-shadow: inset 0 0 0 2px rgb(255 255 255 / .5); }
 
+.pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pic img[src^=tw] { object-position: 50% 14%; }
+.pic::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 25%, rgb(0 0 0 / .78)); }
+.win { background: #fff; color: #111; }
+.win img { position: absolute; top: 14px; left: 14px; width: 44px; height: 44px; }
+.pic b, .pic span { position: relative; z-index: 1; }
+.show-off { scroll-margin-top: 20px; }
+.show-off + .show-off { margin-top: 64px; }
+.show-off > img { width: 100%; height: auto; }
+#extras .phone { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); }
+.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 26px; max-width: 960px; }
+.four .tile { aspect-ratio: auto; min-height: 210px; }
+.four .tile:hover { box-shadow: none; }
+.four .tile:active { transform: none; }
+.four .tile span { margin-top: 4px; min-height: 3.9em; }
+
+.versions { max-width: 1100px; display: grid; gap: var(--gap); }
+.versions article { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 20px; background: var(--panel); padding: 20px 22px 24px; }
+.versions .latest { background: var(--blue); }
+.versions b { font-size: 64px; font-weight: 100; line-height: 1; }
+.versions li + li { margin-top: 5px; }
+.versions .go { background: #fff; color: #111; }
+.faq { max-width: 860px; margin-top: 18px; }
+details { background: var(--panel); margin-top: var(--gap); }
+summary { cursor: pointer; list-style: none; padding: 14px 18px; font-size: 20px; font-weight: 300; display: flex; justify-content: space-between; gap: 16px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font-weight: 200; font-size: 28px; line-height: 1; }
+details[open] summary::after { content: "\2212"; }
+summary:hover { background: #333337; }
+details p { padding: 0 18px 18px; }
+
 footer { padding: 0 var(--edge) 28px; }
 footer p { max-width: 60em; }
 
-@media (max-width: 1000px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } .big { aspect-ratio: 2; } .half { aspect-ratio: 4.2; } .show-off { grid-template-columns: minmax(0, 1fr); gap: 22px; } ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .big { grid-column: span 2; aspect-ratio: 1.7; grid-row: auto; } .half { grid-column: span 2; aspect-ratio: 2.06; } ol { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } .big { aspect-ratio: 2; } .half { aspect-ratio: 4.2; } .show-off { grid-template-columns: minmax(0, 1fr); gap: 22px; } ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } #extras .phone { grid-template-columns: minmax(0, 1fr); } #extras .phone > img { max-width: 260px; } }
+@media (max-width: 760px) { .four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .big { grid-column: span 2; aspect-ratio: 1.7; grid-row: auto; } .half { grid-column: span 2; aspect-ratio: 2.06; } ol { grid-template-columns: minmax(0, 1fr); } .versions article { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .moved section.on { animation: none; } .big img, .tile { transition: none; } }
 </style>
 </head>
@@ -86,7 +118,7 @@ footer p { max-width: 60em; }
 <header>
   <div class="brand"><img src="logo.svg" alt="">MacIV</div>
   <nav aria-label="Pages">
-    <a href="#start">start</a><a href="#cutscenes">cutscenes</a><a href="#missions">missions</a><a href="#sandbox">sandbox</a><a href="#files">files</a><a href="#mods">mods</a><a href="#i4">i4</a><a href="#get">get it</a>
+    <a href="#start">start</a><a href="#cutscenes">cutscenes</a><a href="#missions">missions</a><a href="#sandbox">sandbox</a><a href="#tuning">tuning</a><a href="#extras">extras</a><a href="#files">files</a><a href="#mods">mods</a><a href="#i4">i4</a><a href="#windows">windows</a><a href="#new">what's new</a><a href="#questions">questions</a><a href="#get">get it</a>
   </nav>
 </header>
 <main>
@@ -104,6 +136,15 @@ footer p { max-width: 60em; }
       <a class="tile half" style="--c:var(--green)" href="https://github.com/ryanshami1/MacIV/releases/latest"><svg viewBox="0 0 24 24"><path d="M12 3v11M7.500 10l4.500 4.500 4.500-4.500M4 20.500h16"/></svg><b>download</b><span>free, for Apple silicon</span></a>
       <a class="tile wide" style="--c:var(--teal)" href="#get"><svg viewBox="0 0 24 24"><path d="M3 12.500l6 6L21 6"/></svg><b>setting up</b><span>what you need first</span></a>
       <a class="tile wide" style="--c:var(--red)" href="https://github.com/ryanshami1/MacIV"><svg viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/></svg><b>source code</b><span>on GitHub</span></a>
+      <a class="tile wide" style="--c:var(--pink)" href="#radio"><svg viewBox="0 0 24 24"><path d="M3 9h18v11H3zM6 9l11-5M9 18a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM15.500 12.500h3M15.500 16.500h3"/></svg><b>22 stations</b><span>radio</span></a>
+      <a class="tile wide pic" style="--c:var(--sky)" href="#tv"><img src="tv-tile.webp" alt=""><b>tv</b><span>cartoons, news and adverts</span></a>
+      <a class="tile wide pic" style="--c:var(--teal)" href="#tw"><img src="tw.webp" alt=""><b>tw@</b><span>the internet café</span></a>
+      <a class="tile" style="--c:var(--orange)" href="#phone"><svg viewBox="0 0 24 24"><path d="M7 2.500h10v19H7zM9.500 5.500h5v5h-5zM9.500 14h0M12 14h0M14.500 14h0M9.500 17.500h0M12 17.500h0M14.500 17.500h0" stroke-linecap="square"/></svg><b>phone</b><span>Niko's</span></a>
+      <a class="tile" style="--c:var(--blue)" href="#new"><svg viewBox="0 0 24 24"><path d="M12 2.500l2.900 6.300 6.600.8-4.900 4.500 1.300 6.900-5.900-3.400L6.100 21l1.300-6.900L2.500 9.600l6.600-.8z"/></svg><b>0.6</b><span>what's new</span></a>
+      <a class="tile wide pic" style="--c:var(--red)" href="#cars"><img src="cars.webp" alt="" style="object-position:50% 38%"><b>cars</b><span>tune and test drive</span></a>
+      <a class="tile wide pic" style="--c:var(--slate)" href="#photos"><img src="photo.webp" alt=""><b>photo mode</b><span>and clips in up to 4K</span></a>
+      <a class="tile wide pic" style="--c:var(--purple)" href="#rides"><img src="cablecar.webp" alt=""><b>all aboard</b><span>trains, boats and cable cars</span></a>
+      <a class="tile wide win" href="#windows"><img src="winiv-logo.svg" alt="" width="64" height="64"><b>WinIV</b><span>for Windows, being built</span></a>
     </div>
   </section>
 
@@ -125,6 +166,22 @@ footer p { max-width: 60em; }
         </ul>
       </div>
     </div>
+    <div class="show-off" id="light">
+      <img src="light.webp" alt="Niko on the deck of a ship in the light of the city" width="1280" height="720" loading="lazy">
+      <div>
+        <h2>In the light of the city</h2>
+        <p>Scenes have shadows, sky and sea. Choose the time and the weather, and MacIV remembers them for that scene or uses them for all.</p>
+        <p>TVs in the rooms show a programme from the game.</p>
+      </div>
+    </div>
+    <div class="show-off" id="photos">
+      <img src="photo.webp" alt="A photo of Niko with the foreground out of focus" width="1400" height="788" loading="lazy">
+      <div>
+        <h2>Take a photo, save a clip</h2>
+        <p>Photo mode stops everything. Move the camera, zoom, blur the background, and save the picture in 4K or 8K. It works in the sandbox too.</p>
+        <p>Or cut out a piece of a scene and save it as a video in up to 4K, with its sound. Use the scene's camera, or fly your own.</p>
+      </div>
+    </div>
   </section>
 
   <section id="missions">
@@ -136,7 +193,7 @@ footer p { max-width: 60em; }
         <p class="dim">Each one begins from a new game, so some weapons or places can be missing. Only a few have been tried so far.</p>
       </div>
     </div>
-    <div class="show-off" style="margin-top:44px">
+    <div class="show-off">
       <img src="missions.webp" alt="Making a mission in the sandbox" width="1600" height="955" style="height:auto">
       <div>
         <h2>Or make your own</h2>
@@ -156,12 +213,108 @@ footer p { max-width: 60em; }
           <li>Pose someone by dragging their arms and legs.</li>
           <li>Make a cutscene on a timeline, with recorded lines from the game, and save it as a video.</li>
           <li>Bring playermodels, props and vehicles from your own Garry's Mod.</li>
-          <li>Sit down at a tw@ internet café and read the game's websites and email.</li>
-          <li>Copy your saves, name them and go back to them.</li>
           <li>Change how cars drive and what weapons do.</li>
-          <li>Read the texts on Niko's phone and play its ringtones.</li>
-          <li>Watch the game's TV channels, comedy club and cabaret.</li>
         </ul>
+      </div>
+    </div>
+    <div class="show-off" id="rides">
+      <img src="cablecar.webp" alt="A cable car beside a bridge in the sandbox" width="1280" height="800" loading="lazy">
+      <div>
+        <h2>Everything runs on time</h2>
+        <p>Motorbikes ride in the traffic, boats sail on the water, and the subway and cable cars stop at their stations. You can add your own.</p>
+        <p>Click the game's round map to see the whole city, then click a place to go there.</p>
+      </div>
+    </div>
+    <div class="show-off" id="night">
+      <img src="night.webp" alt="A street in the sandbox at night" width="1440" height="900" loading="lazy">
+      <div>
+        <h2>Stay for the night</h2>
+        <p>The streets glow from their lamps and windows. Cars have their own engines and horns, people chat, and you hear rain, thunder and the sea.</p>
+      </div>
+    </div>
+    <div class="show-off" id="film-maker">
+      <img src="own-cutscene.webp" alt="A cutscene made in MacIV, with the subtitle: Is this thing on?" width="1280" height="720" loading="lazy">
+      <div>
+        <h2>Direct your own cutscene</h2>
+        <p>Pick a moment on the timeline and drag people to where they should be. They walk there by themselves, and cars drive.</p>
+        <ul>
+          <li>Choose from 32,000 recorded lines. Whoever says one moves their mouth.</li>
+          <li>Add music, effects or your own sound files.</li>
+          <li>Let the camera cut or glide between places.</li>
+          <li>Save it as a video.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="tuning">
+    <h1>Make the game your own</h1>
+    <p class="intro">Try it from MacIV first, then use it in your own game if you like it. The game's files stay as they are.</p>
+    <div class="show-off" id="cars">
+      <img src="cars.webp" alt="Tuning an Infernus on MacIV's cars page" width="1600" height="861" loading="lazy">
+      <div>
+        <h2>Tune any car</h2>
+        <p>Set its speed, power, brakes, grip, weight, steering and springs, or pick a ready-made tuning. Then take it for a test drive in the real game.</p>
+        <p>The last car you drove can stay on the game's map, so you always find it again.</p>
+      </div>
+    </div>
+    <div class="show-off" id="weapons">
+      <img src="weapons.webp" alt="Thirty weapons from the game, drawn by MacIV" width="1500" height="625" loading="lazy">
+      <div>
+        <h2>Change what weapons do</h2>
+        <p>Damage, range, firing speed, magazine, reloading, accuracy and push, for every weapon in the three games.</p>
+        <p class="dim">Changed weapons haven't been tried in the real game yet.</p>
+      </div>
+    </div>
+    <div class="show-off" id="wardrobe">
+      <img src="wardrobe.webp" alt="Niko on MacIV's wardrobe page" width="1600" height="927" loading="lazy">
+      <div>
+        <h2>Dress Niko, Johnny or Luis</h2>
+        <p>Pick from the clothes in the game, or press surprise me. They wear them in the sandbox and in your own scenes.</p>
+      </div>
+    </div>
+    <div class="tiles four" id="saves">
+      <div class="tile" style="--c:var(--green)"><svg viewBox="0 0 24 24"><path d="M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6"/></svg><b>saves</b><span>copy them, name them, and go back to one later</span></div>
+      <div class="tile" style="--c:var(--teal)"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><b>stats</b><span>progress, missions and money in all three stories</span></div>
+      <div class="tile" style="--c:var(--orange)"><svg viewBox="0 0 24 24"><path d="M12 3v18M16.500 7c-1-1.500-2.500-2-4.500-2-2.500 0-4.500 1-4.500 3.300 0 4.700 9.500 2.500 9.500 7.200 0 2.300-2 3.500-5 3.500-2.300 0-4-.8-5-2.500"/></svg><b>cash</b><span>set it, open islands and safehouses, or tick off missions (GTA IV saves only)</span></div>
+      <div class="tile" style="--c:var(--slate)"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 108-8c-3 0-5.500 1.500-7 4M4 3.500V8h4.500M12 7.500V12l3 2"/></svg><b>backup</b><span>a save is always copied before it changes</span></div>
+    </div>
+  </section>
+
+  <section id="extras">
+    <h1>Everything else in Liberty City</h1>
+    <p class="intro">The parts of the game you usually drive past.</p>
+    <div class="show-off" id="radio">
+      <img src="radio.webp" alt="MacIV's radio page with a tile for each station" width="1600" height="843" loading="lazy">
+      <div>
+        <h2>All 22 radio stations</h2>
+        <p>With their hosts, jingles, adverts and Weazel News, and the title of the song that's playing.</p>
+        <p>Vladivostok FM can also play its music from The Ballad of Gay Tony.</p>
+      </div>
+    </div>
+    <div class="show-off" id="tv">
+      <img src="tv.webp" alt="Republican Space Rangers playing on MacIV's TV page" width="1600" height="903" loading="lazy">
+      <div>
+        <h2>Stay in and watch TV</h2>
+        <p>CNT and Weazel, with all their shows and adverts, for all three games. Jump to any programme in the guide.</p>
+        <p>The Split Sides comedy club and the Perestroika cabaret are there too, one act at a time or the whole evening.</p>
+      </div>
+    </div>
+    <div class="show-off" id="tw">
+      <img src="tw.webp" alt="The desktop of a tw@ internet café" width="1400" height="786" loading="lazy">
+      <div>
+        <h2>Sit down at a tw@ café</h2>
+        <p>Read the game's websites and email, with their own scripts and sounds.</p>
+        <p>There's also a version that runs in your browser, without MacIV or the game.</p>
+        <a class="go" href="https://ryanshami1.github.io/twat/">open tw@ here</a>
+      </div>
+    </div>
+    <div class="show-off phone" id="phone">
+      <img src="phone.webp" alt="Niko's phone, a Whiz" width="525" height="900" loading="lazy">
+      <div>
+        <h2>Niko's phone</h2>
+        <p>It has the game's own menus, letters and sounds, with the texts and people in your save. Play its ringtones and change its theme.</p>
+        <p>Click its keys, or use the ones on your Mac. Nothing you do on it changes your save.</p>
       </div>
     </div>
   </section>
@@ -173,6 +326,7 @@ footer p { max-width: 60em; }
         <h2>Every file in the game</h2>
         <p>Search all the archives at once. Look at models, textures and animations, and listen to music and speech.</p>
         <p>Save textures as PNG, models as OBJ, sounds as WAV and subtitles as SRT.</p>
+        <p>In edit mode you can replace files, swap a texture for your own picture, and change data files such as handling.dat as text.</p>
       </div>
     </div>
   </section>
@@ -183,8 +337,8 @@ footer p { max-width: 60em; }
       <div>
         <h2>Mods you can take back out</h2>
         <p>Drop a folder, a zip, rar or 7z, or an OpenIV package on the window. MacIV shows which files will change before it changes them, and keeps the originals.</p>
-        <p>Nothing in the game's folder changes until you turn on edit mode.</p>
-        <p class="dim">Installing and undoing are tested on a copy of the game. Playing with a mod installed isn't tested yet.</p>
+        <p>Put a mod in Liberty Pro Max and the game's folder stays untouched, or turn on edit mode and change the game itself.</p>
+        <p class="dim">A small test mod works in the real game. Large mods from the internet haven't been tried.</p>
       </div>
     </div>
   </section>
@@ -195,11 +349,52 @@ footer p { max-width: 60em; }
       <div>
         <h2>i4 for MacIV</h2>
         <p>Take it to your iPhone or iPad: watch each story as one long film, swipe through cutscenes, walk the city and listen to the radio. It gets the files from MacIV on your Mac, and keeps them for when you're away.</p>
-        <p>While you play on your Mac, i4 is a second screen with a live map and your stats.</p>
+        <p>While you play on your Mac, i4 is a second screen with a live map, your stats, the song in the car and the police computer.</p>
         <p>MacIV puts it on your device for you. That needs Xcode and an Apple account; a free one works, but you install again every 7 days.</p>
         <p class="dim">Optional and experimental: put Liberty Pro Max on your iPhone too, to play the real game there. Only tried on an iPhone 17e.</p>
       </div>
     </div>
+  </section>
+
+  <section id="windows">
+    <div class="show-off" id="winiv">
+      <img src="winiv.webp" alt="WinIV's mods page on Windows, with made-up mods" width="1280" height="800" loading="lazy">
+      <div>
+        <h2><img src="winiv-logo.svg" alt="" width="76" height="76" style="margin-bottom:14px">WinIV, for Windows</h2>
+        <p>The Windows version of MacIV, written from scratch in C++. It opens the game's files, shows models in 3D, plays sounds and installs mods.</p>
+        <p>Cutscenes, the city and the rest are on their way, until it has everything MacIV has.</p>
+        <p class="dim">It's still being built, so you can't download it yet. It comes out together with MacIV 1.0.</p>
+        <a class="go" href="https://ryanshami1.github.io/WinIV/">see WinIV</a><a class="go second" href="https://github.com/ryanshami1/WinIV">its source code</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="new">
+    <h1>What's new</h1>
+    <p class="intro">MacIV tells you on its start page when there is a new version.</p>
+    <div class="versions">
+      <article class="latest"><b>0.6</b><div><h3>The city moves more</h3><ul><li>Motorbikes in traffic, boats on the water, and trains and cable cars that stop at their stations</li><li>Time and weather are remembered for each cutscene, and rooms get darker at night</li><li>TVs show a programme instead of a white screen</li><li>Characters wear their watches and bracelets</li><li>Progress, money and stats from the saves of both episodes</li></ul><a class="go" href="https://github.com/ryanshami1/MacIV/releases/latest">download 0.6</a></div></article>
+      <article><b>0.5</b><div><h3>Inside Niko's life</h3><p>The tw@ café, Niko's phone, TV and live shows, saves you can copy and change, weapons you can tune, and radio hosts.</p></div></article>
+      <article><b>0.4</b><div><h3>i4 for iPhone and iPad</h3><p>Stories as one long film, a live map while you play, and pages for cars, clothes and the radio. Plus something hidden in the sandbox.</p></div></article>
+      <article><b>0.3</b><div><h3>City light</h3><p>Shadows, sky and sea in cutscenes, videos of a scene in up to 4K, photo mode, and mods for Liberty Pro Max.</p></div></article>
+    </div>
+    <a class="go second" href="https://github.com/ryanshami1/MacIV/releases">every version</a>
+  </section>
+
+  <section id="questions">
+    <h1>Questions</h1>
+    <div class="faq">
+      <details open><summary>Do I need to own the game?</summary><p>Yes. MacIV has no game files in it. It opens your own copy of Grand Theft Auto IV: The Complete Edition for Windows, for example from Steam.</p></details>
+      <details><summary>Will it change my game?</summary><p>Not until you turn on edit mode. After that it keeps the original of everything it changes, and you can undo each change or put everything back.</p></details>
+      <details><summary>Why does it need Liberty Pro Max?</summary><p>That's what runs the real game on a Mac, and MacIV opens missions and the sandbox in it. MacIV doesn't start without it.</p></details>
+      <details><summary>Does it work on an Intel Mac?</summary><p>No. It needs a Mac with Apple silicon and macOS 15 or later.</p></details>
+      <details><summary>Is there a Windows version?</summary><p>It's being built. It's called <a href="#windows">WinIV</a> and comes out together with MacIV 1.0.</p></details>
+      <details><summary>Why does macOS block it?</summary><p>MacIV isn't notarized by Apple. Go to System Settings, Privacy &amp; Security, and press Open Anyway. The source code is on GitHub if you'd rather build it yourself.</p></details>
+      <details><summary>Can I use my OpenIV mods?</summary><p>Yes, MacIV installs .oiv packages as well as folders and zip, rar and 7z files. Mods that are programs (.asi or .dll) don't run in Liberty Pro Max.</p></details>
+      <details><summary>Does everything work?</summary><p>Not yet. Only a few missions have been tried in the real game, for example. The <a href="https://github.com/ryanshami1/MacIV/blob/main/KNOWN_ISSUES.md">list of known issues</a> has the rest.</p></details>
+      <details><summary>What does it cost?</summary><p>Nothing.</p></details>
+    </div>
+    <a class="go second" href="https://github.com/ryanshami1/MacIV/issues">ask something else</a>
   </section>
 
   <section id="get">
@@ -218,11 +413,12 @@ footer p { max-width: 60em; }
 const tabs = [...document.querySelectorAll("nav a")], ids = tabs.map(a => a.hash.slice(1)), calm = matchMedia("(prefers-reduced-motion: reduce)")
 let now = -1
 function show(first) {
-  const i = Math.max(0, ids.indexOf(location.hash.slice(1))); if (i === now) return
+  const part = document.getElementById(location.hash.slice(1)), page = part?.closest("section"), jump = () => { if (part && part !== page) part.scrollIntoView({ block: "start" }) }
+  const i = Math.max(0, ids.indexOf(page?.id)); if (i === now) return jump()
   document.documentElement.style.setProperty("--from", i > now ? 1 : -1); now = i
   if (first !== true) document.documentElement.classList.add("moved")
   ids.forEach((id, k) => { document.getElementById(id).classList.toggle("on", k === i); k === i ? tabs[k].setAttribute("aria-current", "page") : tabs[k].removeAttribute("aria-current") })
-  const nav = tabs[i].parentElement; nav.scrollTo({ left: tabs[i].offsetLeft - tabs[0].offsetLeft, behavior: first === true || calm.matches ? "auto" : "smooth" }); scrollTo(0, 0)
+  const nav = tabs[i].parentElement; nav.scrollTo({ left: tabs[i].offsetLeft - tabs[0].offsetLeft, behavior: first === true || calm.matches ? "auto" : "smooth" }); scrollTo(0, 0); jump()
 }
 addEventListener("hashchange", show); show(true)
 addEventListener("keydown", e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], n = now + d; if (d && ids[n]) location.hash = ids[n] })
