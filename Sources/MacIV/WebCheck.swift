@@ -22,6 +22,18 @@ enum WebCheck {
         print("    ", "links: \(links), \(dead.count) addresses lead nowhere \(dead.sorted().prefix(12))"); say(ran > 25 && trouble.isEmpty, "scripts: \(ran) pages have one \(trouble.prefix(8))"); say(odd.isEmpty, "commands not known: \(odd.map { String($0, radix: 16) })")
         print("    ", "places the scripts fill: \(places - empty.count) of \(places), empty: \(empty.prefix(24))")
 
+        // The episodes: their own pages, and the shared ones that their scripts fill.
+        for e in [Episode.tlad, .tbogt] {
+            let w = WebWorld(lib, from: e.rawValue); func names(_ f: String) -> [String] { (FileManager.default.enumerator(atPath: lib.root.appendingPathComponent(f + "pc/html").resolvingSymlinksInPath().path)?.compactMap { $0 as? String } ?? []).filter { $0.lowercased().hasSuffix(".whm") }.map { String($0.dropLast(4)) + ".html" }.sorted() }
+            let own = names(e.rawValue); var bad: [String] = [], lost = Set<String>(), trouble: [String] = [], odd = Set<UInt32>(), empty: [String] = [], ran = 0, pictures = 0
+            for a in own + all.filter({ x in !own.contains { $0.lowercased() == x.lowercased() } && w.script(x, w.memory(nil), []) != nil }) { autoreleasepool {
+                guard let p = w.page(a) else { bad.append(a); return }; let m = w.memory(nil), s = w.script(a, m, [2, 1, 1]); if let s { ran += 1; s.run(); s.run(); if let t = s.trouble { trouble.append("\(a): \(t)") }; odd.formUnion(s.unknown) }
+                let f = w.common(p, m).merging(s?.filled ?? [:]) { $0.isEmpty || !$1.isEmpty ? $1 : $0 }; for h in [p.body] + f.values.map({ w.dress($0, a) }) { for m in h.components(separatedBy: WebWorld.scheme + "://game/").dropFirst() { let q = String(m.prefix { $0 != "\"" && $0 != "'" && $0 != ")" }); pictures += 1; if w.texture(q) == nil, q != "t/webthemesvip/webtheme_0" { lost.insert(q) } } }
+                for o in p.objects where (f[o] ?? "").isEmpty { empty.append("\(a) \(o)") }; s?.leave()
+            } }
+            say(bad.isEmpty && own.count > 25, "\(e.title): \(own.count) pages of its own \(bad.prefix(5))"); say(lost.isEmpty, "\(e.title): \(pictures) pictures \(lost.sorted().prefix(8))"); say(ran > 25 && trouble.isEmpty && odd.isEmpty, "\(e.title): \(ran) pages have a script \(trouble.prefix(5)) \(odd.map { String($0, radix: 16) })"); print("    ", "empty: \(empty.prefix(16))")
+        }
+
         // An inbox as a save would have it, with one email in it.
         var g = [Int32](repeating: 0, count: 6000); let from = 1000; g[from + 968] = 40; for k in 0..<40 { g[from + 969 + 10 * k] = 3; for j in 1...3 { g[from + 969 + 10 * k + j] = -1 } }
         let r = from + 969; g[r + 1] = Int32(6 | 16383 << 14); g[r + 2] = Int32(16383 | 20 << 14); g[r + 3] = 65535; g[r + 4] = 1; g[r + 9] = 1; g[r + 5] = 12

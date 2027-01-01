@@ -1,15 +1,18 @@
 import Foundation
 
-enum Kind: String, CaseIterable, Identifiable { case model, texture, animation, audio, cutscene, text, other
+enum Kind: String, CaseIterable, Identifiable { case model, texture, effect, animation, audio, cutscene, script, collision, text, other
     var id: String { rawValue }
-    var title: String { switch self { case .model: "models"; case .texture: "textures"; case .animation: "animations"; case .audio: "audio"; case .cutscene: "scene files"; case .text: "text"; case .other: "other" } }
+    var title: String { switch self { case .model: "models"; case .texture: "textures"; case .effect: "effects"; case .animation: "animations"; case .audio: "audio"; case .cutscene: "scene files"; case .script: "scripts"; case .collision: "collision"; case .text: "text"; case .other: "other" } }
     static func of(_ name: String, sound: Bool) -> Kind {
         if sound { return .audio }
         switch (name as NSString).pathExtension {
         case "wdr", "wdd", "wft": return .model
         case "wtd": return .texture
+        case "wpfl": return .effect
         case "wad": return .animation
         case "cut": return .cutscene
+        case "sco": return .script
+        case "wbn", "wbd": return .collision
         case "gxt", "txt", "dat", "ide", "ipl", "xml", "csv", "ini", "cfg", "fxl", "cmb", "sps", "meta", "srl", "ped": return .text
         default: return .other }
     }

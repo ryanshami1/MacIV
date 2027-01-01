@@ -70,13 +70,13 @@ enum Play {
         try write(e, lib, home, [ArchiveOp(name: "maciv.sco", data: made)]) { s in let w = s.words(); guard let a = w.firstIndex(where: { $0.text == prefix(e) + "1" }), a + 1 < w.count else { return false }; s.replace(w[a + 1].at, "maciv"); return true }
     }
     static func prepare(_ q: Quest, _ lib: GameLibrary, in home: URL = home) throws {
-        if let p = q.problem({ known($0, lib) }) { throw ViewerError("The mission isn't ready: " + p + ".") }; try prepare(q.compile(lib.key) { known($0, lib) }, .iv, lib, home)
+        let k = knower(lib, q.from); if let p = q.problem(k) { throw ViewerError("The mission isn't ready: " + p + ".") }; try prepare(q.compile(lib.key, outfit: q.from == .iv ? [] : Outfit.pieces(q.from), k), q.from, lib, home)
     }
     /// Free roaming, from a place in MacIV's sandbox and with what stands around there.
     static func prepare(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary, gmod: [GmodGuest]? = nil, show: Int = 0, drive: UUID? = nil, files: [String: Data] = [:], in home: URL = home) throws {
-        var q = q, kinds = Set<String>(); if let gmod { q.things = q.things.map { t in guard t.isGmod, let g = gmod.first(where: { $0.path == t.model }) else { return t }; var t = t; t.model = g.place; t.episode = ""; return t } }
-        let near = q.things.filter { q.usable($0) { known($0, lib) } && hypot($0.x - q.start[0], $0.y - q.start[1]) < 150 }.sorted { hypot($0.x - q.start[0], $0.y - q.start[1]) < hypot($1.x - q.start[0], $1.y - q.start[1]) }
-        q.things = Array(near.filter { let m = $0.model.lowercased(); if !kinds.contains(m), kinds.count == 14 { return false }; kinds.insert(m); return true }.prefix(40)); try prepare(q.compile(lib.key, free: true, gmod: gmod.map { GmodList(lib, guests: $0) }, show: show, outfit: Outfit.pieces(e), drive: drive) { known($0, lib) }, e, lib, home)
+        var q = q, kinds = Set<String>(); q.from = e; let knows = knower(lib, e); if let gmod { q.things = q.things.map { t in guard t.isGmod, let g = gmod.first(where: { $0.path == t.model }) else { return t }; var t = t; t.model = g.place; t.episode = ""; return t } }
+        let near = q.things.filter { q.usable($0, knows) && hypot($0.x - q.start[0], $0.y - q.start[1]) < 150 }.sorted { hypot($0.x - q.start[0], $0.y - q.start[1]) < hypot($1.x - q.start[0], $1.y - q.start[1]) }
+        q.things = Array(near.filter { let m = $0.model.lowercased(); if !kinds.contains(m), kinds.count == 14 { return false }; kinds.insert(m); return true }.prefix(40)); try prepare(q.compile(lib.key, free: true, gmod: gmod.map { GmodList(lib, guests: $0) }, show: show, outfit: Outfit.pieces(e), drive: drive, knows), e, lib, home)
         for (n, d) in files { let to = home.appendingPathComponent(mine + "/" + n); try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try d.write(to: to) }
         if let gmod, !gmod.isEmpty { let to = home.appendingPathComponent(first + "/" + PedPort.archive); try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try Rewriter.excerpt(gmod.flatMap(\.files), of: lib.root.appendingPathComponent(PedPort.archive), to: to, lib.key) }
     }
@@ -115,7 +115,10 @@ enum Play {
         for n in try f.contentsOfDirectory(atPath: here.path) { let u = here.appendingPathComponent(n); if (try? f.destinationOfSymbolicLink(atPath: u.path)) != nil { try f.removeItem(at: u) } }
         if on { for m in mods.list() where !f.fileExists(atPath: here.appendingPathComponent(m.name).path) { try f.createSymbolicLink(at: here.appendingPathComponent(m.name), withDestinationURL: mods.dir.appendingPathComponent(m.name)) } }
     }
-    static func known(_ m: String, _ lib: GameLibrary) -> Bool { [".wdd", ".wft"].contains { lib.find(m + $0, .iv) != nil } }
+    /// Which of the three games are here.
+    static func games(_ lib: GameLibrary) -> [Episode] { Episode.allCases.filter { $0 == .iv || !lib.archive($0.rawValue + archive).isEmpty } }
+    /// Tells which people, cars and objects there are in one of the games.
+    static func knower(_ lib: GameLibrary, _ e: Episode) -> (Thing) -> Bool { var w: World?; return { t in let m = t.model.lowercased(); if t.kind == .object { if w == nil { w = World(lib, e) }; return w!.object(m) != nil }; return [".wdd", ".wft"].contains { lib.find(m + $0, e) != nil } } }
     /// A drive in one car, with its changes, on a long street.
     static func trial(_ c: Garage.Car, _ lib: GameLibrary) throws -> (Quest, UUID) {
         let roads = Roads(lib.archive("pc/data/cdimages/paths.img")); guard let l = roads.lane([904, -510, 16], within: 60) else { throw ViewerError("MacIV can't find a street to drive on.") }; let k = roads.links[l.link], d = roads.along(l.link), o = roads.nodes[k.from].at + d * l.along + [0, 0, 0.2], a = o + Roads.right(d) * 3, turn = atan2(-d.x, d.y)
@@ -125,7 +128,7 @@ enum Play {
     /// A free walk through the city with changed weapons. As in the sandbox, there is one of every kind.
     static func range(_ lib: GameLibrary) throws -> Quest { let roads = Roads(lib.archive("pc/data/cdimages/paths.img")); guard let l = roads.lane([904, -510, 16], within: 60) else { throw ViewerError("MacIV can't find a street to start on.") }; let k = roads.links[l.link], d = roads.along(l.link), a = roads.nodes[k.from].at + d * l.along + Roads.right(d) * 5 + [0, 0, 0.2]; var q = Quest(); q.title = ""; q.start = [a.x, a.y, a.z]; q.turn = atan2(-d.x, d.y); q.hour = 13; return q }
     @MainActor static func open(armed files: [String: Data], _ lib: GameLibrary) async throws { try await open(.iv, lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: range(lib), .iv, lib, files: files) } }
-    @MainActor static func open(_ q: Quest, _ lib: GameLibrary) async throws { try await open(.iv, lib) { try prepare(q, lib) } }
+    @MainActor static func open(_ q: Quest, _ lib: GameLibrary) async throws { try await open(q.from, lib) { try prepare(q, lib) } }
     @MainActor static func open(sandbox q: Quest, _ e: Episode, _ lib: GameLibrary) async throws { try await open(e, lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: q, e, lib) } }
     /// The same with a spawn menu, physics gun and tool gun after Garry's Mod, and its people if that game is on this Mac.
     @MainActor static func open(garry q: Quest, _ a: Assets) async throws { try await open(.iv, a.lib, ["GTAIV_TRAINER": "1"]) { try prepare(sandbox: q, .iv, a.lib, gmod: PedPort.guests(q.things.filter { $0.isGmod && $0.kind == .person }.sorted { hypot($0.x - q.start[0], $0.y - q.start[1]) < hypot($1.x - q.start[0], $1.y - q.start[1]) }.map(\.model), a).guests) } }

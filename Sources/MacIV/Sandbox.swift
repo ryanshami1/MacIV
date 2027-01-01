@@ -6,7 +6,7 @@ import simd
 
 /// Something the player put in the city.
 struct Thing: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable, CaseIterable { case car, person, object }
+    enum Kind: String, Codable, CaseIterable { case car, person, object, effect }
     var id = UUID(), kind: Kind, model: String, episode: String, x: Float, y: Float, z: Float, turn: Float = 0, paint: [Int] = [], look: Int = 0, act = "stand"
     /// How a car gets around: "park", "auto" (by itself, on the road) or "path", along `route`.
     var drive: String?, route: [[Float]]?
@@ -42,6 +42,8 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     /// The mission being made, and what the next click on the ground is for.
     @Published var quest: Quest?
     @Published var placing: Aim?
+    /// The changes to the city while it is being edited, and the part of it that is picked.
+    @Published var city: CityEdit?; @Published var brick: Brick?; var cityPast: [CityEdit] = [], held: (SIMD3<Float>, Float)?, savesCity = true
     func undoAll() { undo = [] }
     @Published var posing = false { didSet { joint = nil; body = nil } }
     let reel = FilmClock(); var outside: [Thing]?, through = false, stopExport = false, joint: Joint?, body: Body?, filmFolder = Film.folder, savesFilms = true
@@ -55,7 +57,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     @Published var flowing = false
     @Published var walking = false { didSet { if walking, film != nil { walking = false; return }; camera.keys = []; fall = 0; if walking { drop() } } }
     @Published var effects = true { didSet { keep() } }
-    @Published var episode = Episode.iv { didSet { if episode != oldValue { batches = []; lamps = nil; ground = nil; status = "loading the city"; loadedAt = nil; started = false; keep() } } }
+    @Published var episode = Episode.iv { didSet { if episode != oldValue { if city != nil { assets.world(oldValue).show(nil); city = nil; brick = nil }; batches = []; lamps = nil; ground = nil; status = "loading the city"; loadedAt = nil; started = false; keep() } } }
     var onExit: (() -> Void)?
     /// Called when someone types the secret word: g, m, o, d.
     var onSecret: (() -> Void)?; private var typed: [UInt16] = []
@@ -81,7 +83,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     var undo: [Past] = []; private var started = false, grabbed: UUID?, moved = false, saving = false
     private struct Walker { var at: SIMD3<Float>, turn: Float, aim: Float, next: Double }
     let spots: [Spot]; private let zones: [(SIMD4<Float>, String, String)]
-    private static let radius: Float = 240, far: Float = 2600
+    static let radius: Float = 240, far: Float = 2600
 
     /// The game's own zone list gives every neighbourhood a box and a name.
     nonisolated static func neighbourhoods(_ lib: GameLibrary) -> [(SIMD4<Float>, String, String)] {
@@ -106,18 +108,23 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         if let s = start { camera.eye = s.0; camera.yaw = s.1; camera.pitch = s.2 }
         if cycles[.iv] == nil { status = "the game's light table (pc/data/timecyc.dat) can't be read" }
     }
-    func close() { closed = true; speakers?.stop(); speakers = nil; keep(); batches = []; lamps = nil; ground = nil }
+    /// Loads what is around the camera again.
+    func reloadCity() { loadedAt = nil; groundAt = nil; fresh += 1 }
+    private var fresh = 0
+    /// Shows another light than the game's.
+    func lighting(_ c: Climate) { for e in Episode.allCases { if let t = try? String(contentsOf: assets.lib.root.appendingPathComponent(e.rawValue + Climate.Table.light.rawValue), encoding: .isoLatin1) { cycles[e] = TimeCycle(c.apply(.light, to: t)) } } }
+    func close() { if city != nil { editCity(false) }; closed = true; speakers?.stop(); speakers = nil; keep(); batches = []; lamps = nil; ground = nil }
 
     // MARK: the city around the camera
 
     private func stream() {
         guard !loading, !closed else { return }; let eye = camera.eye, e = episode
         if let l = loadedAt, simd_distance(l, eye) < 28 { return }
-        loading = true; let newGround = groundAt.map { simd_distance($0, eye) > 60 } ?? true || ground == nil, a = assets, old = ground
+        loading = true; let round = fresh; let newGround = groundAt.map { simd_distance($0, eye) > 60 } ?? true || ground == nil, a = assets, old = ground
         Task { [weak self] in
             let (c, g) = await Task.detached(priority: .userInitiated) { () -> (([StaticBatch], LampGrid), Ground?) in let c = a.city(eye, e, radius: SandboxStage.radius, far: SandboxStage.far); return ((c.batches, c.lamps), newGround ? Ground(c.batches, around: eye) : old) }.value
             guard let self, !self.closed else { return }; self.loading = false; guard self.episode == e else { return }
-            self.batches = c.0; self.lamps = c.1; self.ground = g; self.loadedAt = eye; if newGround { self.groundAt = eye }; if self.status != nil { self.status = nil }
+            self.batches = c.0; self.lamps = c.1; self.ground = g; if self.fresh == round { self.loadedAt = eye; if newGround { self.groundAt = eye } }; if self.status != nil { self.status = nil }
             if self.dropWanted, simd_distance(eye, self.camera.eye) < 60 { self.dropWanted = false; self.drop() }
         }
     }
@@ -133,7 +140,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
 
     /// A model and how far its lowest point is below its middle; nil while it loads.
     func model(_ t: Thing, far: Bool = false) -> (GPUModel, Float)? {
-        let far = far && !t.isGmod, k = "\(far ? "far " : "")\(t.kind)|\(t.episode)|\(t.model)|\(t.paint)|\(t.look)"; if let m = models[k] { return m }
+        if t.kind == .effect { return (Self.nothing, 0) }; let far = far && !t.isGmod, k = "\(far ? "far " : "")\(t.kind)|\(t.episode)|\(t.model)|\(t.paint)|\(t.look)"; if let m = models[k] { return m }
         if waiting.insert(k).inserted { let a = assets; Task { [weak self] in
             let m = await Task.detached(priority: .userInitiated) { () -> (GPUModel, Float) in let g = SandboxStage.build(t, a, far: far); return (g, SandboxStage.foot(g, t.kind)) }.value
             self?.models[k] = m; self?.waiting.remove(k); if m.0.meshes.isEmpty { self?.note = t.isGmod ? "\(Gmod.pretty(t.model)) can't be shown: its files are missing or in a form MacIV can't read" : "the game has no picture of \(t.model)" } } }
@@ -145,6 +152,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     nonisolated static func build(_ t: Thing, _ a: Assets, far: Bool = false) -> GPUModel {
         if t.isGmod { return a.gmodModel(t.model, look: t.look) }
         switch t.kind {
+        case .effect: return GPUModel()
         case .object: return a.world(t.from).object(t.model).map { a.mapModel($0, t.from) } ?? GPUModel()
         case .car: return a.model(t.model, t.from, paint: t.paint, level: far ? 1 : 0)
         case .person: if t.model.lowercased() == "player" { return a.model(t.model, t.from, variation: Outfit.pieces(t.from), level: far ? 1 : 0) }; let n = t.look; return a.model(t.model, t.from, variation: n == 0 ? [] : [(0, n % 2, n / 2 % 3), (1, n / 3 % 3, n / 5 % 3), (2, n / 7 % 3, n / 11 % 3)], level: far ? 1 : 0)
@@ -158,6 +166,15 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         // A boat lies in the water, not on it.
         if kind == .car, low.isFinite, g.boat { return low * 0.15 }
         return low.isFinite ? low : 0
+    }
+    private static let nothing = GPUModel()
+    /// The effects that are playing: those put down here, and the rain.
+    private var runs: [UUID: (String, FxRun)] = [:]; private let rain = Rain(); private var fell = 0.0
+    private func cloud(_ dt: Double) -> FxCloud? {
+        let l = things.filter { $0.kind == .effect }; if runs.count > l.count { let on = Set(l.map(\.id)); runs = runs.filter { on.contains($0.key) } }; var on: [FxRun] = []
+        for t in l { let p = film?.state(t, reel.time), at = p?.at ?? t.at; guard simd_distance(at, camera.eye) < 260 else { runs[t.id] = nil; continue }; let w = trs(at, simd_quatf(angle: p?.turn ?? t.turn, axis: [0, 0, 1])), k = t.episode + t.model
+            if runs[t.id]?.0 != k { guard let f = assets.effects.find(t.model, t.from) else { continue }; runs[t.id] = (k, FxRun(f, assets.effects, at: w, again: true)) }; let r = runs[t.id]!.1; r.world = w; r.step(Float(min(dt, 0.1))); on.append(r) }
+        fell += min(dt, 0.1); return FxCloud(on, from: camera.eye, rain: rain.dots(camera.eye, time: fell, weather, over: ground))
     }
     /// How high the water stands at a place, if there is any.
     func water(_ p: SIMD3<Float>) -> Float? { for i in stride(from: 0, to: wet.count - 5, by: 6) { let a = wet[i], b = wet[i + 5]; if p.x >= min(a.x, b.x), p.x <= max(a.x, b.x), p.y >= min(a.y, b.y), p.y <= max(a.y, b.y) { return a.z } }; return nil }
@@ -184,14 +201,14 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     /// Where a point of the city is on screen, from 0 to 1; nil behind the camera.
     func project(_ p: SIMD3<Float>) -> SIMD2<Float>? { let l = camera.rotation.inverse.act(p - camera.eye); guard l.y > 0.15 else { return nil }; let t = tan(camera.fov * .pi / 360) * l.y; return .init((l.x / (t * aspect) + 1) / 2, (1 - l.z / t) / 2) }
     /// Things as they are now, with walkers where they have got to.
-    var settledThings: [Thing] { film != nil ? things : things.map { t in var t = t; if let w = walkers[t.id] { t.at = w.at; t.turn = w.turn }; if let c = crowd.sent[t.id] { t.at = c.at; t.turn = c.yaw }; return t } }
-    func undoLast() { guard let l = undo.popLast() else { note = "nothing to undo"; return }; things = l.things; if film != nil, let f = l.film { film = f; if let m = mark, !f.shots.contains(where: { $0.id == m }), !f.lines.contains(where: { $0.id == m }) { mark = nil }; settle(); if picked == nil { chosen = nil }; keep(); return }; walkers = [:]; recall(); if picked == nil { chosen = nil }; keep() }
+    var settledThings: [Thing] { film != nil ? things : things.map { t in var t = t; if let w = walkers[t.id] { t.at = w.at; t.turn = w.turn }; if let c = crowd.sent[t.id] { t.at = c.at; t.turn = c.turn }; return t } }
+    func undoLast() { if city != nil { undoCity(); return }; guard let l = undo.popLast() else { note = "nothing to undo"; return }; things = l.things; if film != nil, let f = l.film { film = f; if let m = mark, !f.shots.contains(where: { $0.id == m }), !f.lines.contains(where: { $0.id == m }) { mark = nil }; settle(); if picked == nil { chosen = nil }; keep(); return }; walkers = [:]; recall(); if picked == nil { chosen = nil }; keep() }
     func remove() { guard let c = chosen else { return }; change { things.removeAll { $0.id == c }; walkers[c] = nil; crowd.recall(c); drawing = false; chosen = nil } }
     func clear() { change { things = []; walkers = [:]; chosen = nil } }
-    func edit(_ go: (inout Thing) -> Void) { guard let i = things.firstIndex(where: { $0.id == chosen }) else { return }; change { things = settledThings; walkers[things[i].id] = nil; go(&things[i]); if things[i].kind == .car { send(things[i]) } } }
+    func edit(_ go: (inout Thing) -> Void) { guard let i = things.firstIndex(where: { $0.id == chosen }) else { return }; change { things = settledThings; walkers[things[i].id] = nil; go(&things[i]); if things[i].kind == .car || Crowd.isJet(things[i].model) { send(things[i]) } } }
     private func recall() { for i in crowd.sent.keys { crowd.recall(i) }; for t in things { send(t) } }
     /// Starts a car off, or stops it.
-    private func send(_ t: Thing) { crowd.recall(t.id); if film == nil, quest == nil, t.kind == .car, t.drive == "auto" || t.drive == "path", crowd.ready, let why = crowd.send(t) { note = why } }
+    private func send(_ t: Thing) { crowd.recall(t.id); if film == nil, quest == nil, t.kind == .car || Crowd.isJet(t.model), t.drive == "auto" || t.drive == "path", crowd.ready, let why = crowd.send(t) { note = why } }
     /// How the chosen car drives. Its own path starts from where it is now.
     func drive(_ d: String) { drawing = d == "path"; edit { $0.drive = d; if d == "path" { $0.route = []; if let h = home[$0.id] { $0.at = h.0; $0.turn = h.1 } } } }
     func clearPath() { drive("path") }
@@ -211,7 +228,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
     var aspect: Float = 1.6
     func ray(_ x: Float, _ y: Float) -> SIMD3<Float> { let t = tan(camera.fov * .pi / 360), q = camera.rotation; return simd_normalize(q.act([0, 1, 0]) + q.act([1, 0, 0]) * (x * 2 - 1) * t * aspect + q.act([0, 0, 1]) * (1 - y * 2) * t) }
     /// Where a point on screen meets the city or the water.
-    private func surface(_ x: Float, _ y: Float) -> SIMD3<Float>? {
+    func surface(_ x: Float, _ y: Float) -> SIMD3<Float>? {
         let d = ray(x, y), h = ground?.hit(camera.eye, d, 260)?.0, w = d.z < 0 && camera.eye.z > 0 ? -camera.eye.z / d.z : .infinity
         if let h, h < w + 0.2 { return camera.eye + d * h }; return w < 260 && nearWater ? camera.eye + d * w : nil
     }
@@ -223,20 +240,20 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         return best?.1
     }
     func click(_ x: Float, _ y: Float) {
-        if photo.on { photo.look(x, y); return }
+        if photo.on { photo.look(x, y); return }; if city != nil { brickClick(x, y); return }
         if placing != nil { if let p = surface(x, y) { placed(p) } else { note = "point at the ground" }; return }
         if drawing, chosen != nil { if let p = surface(x, y) { let at = things.first { $0.id == chosen }?.at ?? .zero; push(); crowd.recall(chosen!); if let i = things.firstIndex(where: { $0.id == chosen }) { things[i].at = at; things[i].route = (things[i].route ?? []) + [[p.x, p.y, p.z]]; keep() } } else { note = "point at the ground" }; return }
         if posing { joint = dot(x, y) ?? joint; return }; if let b = brush { if let p = surface(x, y) { add(b, at: p) } else { note = "point at the ground, a roof or the water" } } else { chosen = thing(x, y) }
     }
-    func grab(_ x: Float, _ y: Float) -> Bool { if photo.on { return false }; if reel.playing { play() }; if posing { guard let j = dot(x, y) else { return false }; joint = j; push(); pulling = true; return true }; guard brush == nil, !drawing, let t = thing(x, y) else { return false }; if t != chosen { chosen = t }; grabbed = t; moved = false; return true }
+    func grab(_ x: Float, _ y: Float) -> Bool { if photo.on { return false }; if city != nil { return brickGrab(x, y) }; if reel.playing { play() }; if posing { guard let j = dot(x, y) else { return false }; joint = j; push(); pulling = true; return true }; guard brush == nil, !drawing, let t = thing(x, y) else { return false }; if t != chosen { chosen = t }; grabbed = t; moved = false; return true }
     func carry(_ x: Float, _ y: Float) {
-        if pulling, let j = joint { pull(j, x, y); return }
+        if city != nil { brickCarry(x, y); return }; if pulling, let j = joint { pull(j, x, y); return }
         guard let g = grabbed, let i = things.firstIndex(where: { $0.id == g }), let p = surface(x, y) else { return }
-        if !moved { moved = true; push() }; let old = things; if let w = walkers.removeValue(forKey: g) { things[i].turn = w.turn }; if let c = crowd.sent[g] { things[i].turn = c.yaw; crowd.recall(g) }; things[i].at = p
+        if !moved { moved = true; push() }; let old = things; if let w = walkers.removeValue(forKey: g) { things[i].turn = w.turn }; if let c = crowd.sent[g] { things[i].turn = c.turn; crowd.recall(g) }; things[i].at = p
         // In a scene, someone sent across the street arrives facing the way they went.
         if let f = film { if let k = f.keys[g]?.last(where: { $0.time < reel.time - Film.close })?.place ?? (reel.time > Film.close && (f.keys[g] ?? []).isEmpty ? old[i].at : nil), things[i].kind != .object, simd_distance(k, p) > 1 { let d = p - k, y = Crowd.yaw(d); if things[i].kind == .person || cos(y - old[i].turn) > -0.5 { things[i].turn = y } }; record(old) }
     }
-    func letGo() { pulling = false; if moved { keep(); if let t = things.first(where: { $0.id == grabbed }) { if t.kind == .car { home[t.id] = (t.at, t.turn) }; send(t) } }; grabbed = nil; moved = false }
+    func letGo() { if city != nil { brickLetGo(); return }; pulling = false; if moved { keep(); if let t = things.first(where: { $0.id == grabbed }) { if t.kind == .car { home[t.id] = (t.at, t.turn) }; send(t) } }; grabbed = nil; moved = false }
 
     func drag(_ dx: Float, _ dy: Float, pan: Bool) { if reel.playing { play() }; through = false; camera.look(dx, dy) }
     func scroll(_ d: Float) { if posing, joint != nil { twist(d * 0.012) } else if walking { camera.fov = max(20, min(75, camera.fov - d * 0.1)) } else { camera.pace = max(2, min(160, camera.pace * exp(d * 0.01))) } }
@@ -244,6 +261,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         camera.fast = shift; if down, !photo.on, film == nil, quest == nil { typed = Array((typed + [k]).suffix(4)); if typed == [5, 46, 31, 2] { typed = []; camera.keys = []; walking.toggle(); onSecret?(); return true } }
         if FreeCamera.codes.contains(k) { if down { if reel.playing { play() }; through = false; camera.keys.insert(k) } else { camera.keys.remove(k) }; return true }
         if photo.on || k == 35 && film == nil && quest == nil { if down { if !photo.on { openPhoto() } else if k == 53 || k == 35 { photo.on = false } else if k == 4 { photo.bare.toggle() } }; return true }
+        if city != nil, !walking { if down { return brickKey(k, shift: shift) }; return [123, 124, 125, 126, 15, 51, 117, 53].contains(k) }
         let known: Set<UInt16> = [49, 123, 124, 125, 126, 51, 117, 53, 5, 15]; guard known.contains(k) else { return false }; guard down else { return true }; if k == 49, film != nil { play(); return true }; if k == 51 || k == 117, mark != nil { removeMark(); return true }; if k == 5, film != nil { return true }
         let f = SIMD3<Float>(-sin(camera.yaw), cos(camera.yaw), 0), r = SIMD3<Float>(cos(camera.yaw), sin(camera.yaw), 0), s: Float = shift ? 1 : 0.1
         switch k {
@@ -301,14 +319,14 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
         let h = Float(now), look = CityLook(light: table.at(h, weather), sun: TimeCycle.sun(h), night: TimeCycle.night(h), time: h * 60, weather: weather, camera: camera.view, lamps: lamps, water: water, shadows: effects, reflections: effects, nearWater: nearWater, drift: Float(clock), beams: TimeCycle.night(h) > 0.02 ? crowd.beams() : [], distant: distant, traffic: crowd.alive)
         if !started, crowd.ready { started = true; recall() }; if status == nil, !photo.on { crowd.step(Float(min(dt, 0.05)), clock) }
         var items = things.compactMap { t -> SceneItem? in
-            guard let (g, foot) = model(t), !g.meshes.isEmpty else { return nil }; if let c = crowd.sent[t.id] { return SceneItem(model: g, world: Crowd.place(c, foot), pose: Crowd.wheels(g, spin: c.spin, steer: c.steer), chosen: t.id == chosen) }; if film != nil { let item = acting(t, g, foot); if posing, t.id == chosen, let s = g.skeleton { s.keepsDriven = true; remember(s, item) }; return item }; var at = t.at, turn = t.turn, pose: [simd_float4x4]?, body = matrix_identity_float4x4
+            guard let (g, foot) = model(t), !g.meshes.isEmpty else { return nil }; if let c = crowd.sent[t.id] { let r = c.kind == .heli ? Crowd.rotors(g, c) : (pose: c.kind == .plane ? nil : Crowd.wheels(g, spin: c.spin, steer: c.steer), hidden: []); return SceneItem(model: g, world: Crowd.place(c, foot), pose: r.pose, hidden: r.hidden, isWorld: c.kind == .plane, chosen: t.id == chosen) }; if film != nil { let item = acting(t, g, foot); if posing, t.id == chosen, let s = g.skeleton { s.keepsDriven = true; remember(s, item) }; return item }; var at = t.at, turn = t.turn, pose: [simd_float4x4]?, body = matrix_identity_float4x4
             if t.kind == .person, let c = clip(t), let s = g.skeleton { if (t.act == "walk" || t.act == "run") { let w = stroll(t, c, Float(dt), s.borrowed?.scale ?? 1); at = w.at; turn = w.turn }; let f = Float((clock * 30 + Double(t.look % 60)).truncatingRemainder(dividingBy: Double(max(1, c.frames - 1)))); if posing, t.id == chosen { s.keepsDriven = true }; pose = s.pose([c], f, limbs: t.hand, face: simd_distance(at, camera.eye) < 30 ? face(t, g, t.id, clock) : [])
                 // Clips keep the whole body's own shift and turn apart from its bones. Walking forward is done by `stroll`.
                 var shift = (c.vector(f, Track.moverPosition) ?? .zero) * (s.borrowed?.scale ?? 1); if (t.act == "walk" || t.act == "run") { shift.y = 0 }; let spin = c.rotation(f, Track.moverRotation); body = trs(shift, spin ?? simd_quatf(angle: 0, axis: [0, 0, 1])) }
-            let item = SceneItem(model: g, world: trs(at - [0, 0, foot], simd_quatf(angle: turn, axis: [0, 0, 1])) * body, pose: pose, isWorld: t.kind == .object, chosen: t.id == chosen && !posing); if posing, t.id == chosen, let s = g.skeleton { remember(s, item) }; return item
+            let item = SceneItem(model: g, world: trs(at - [0, 0, foot], simd_quatf(angle: turn, axis: [0, 0, 1])) * body, pose: pose, hidden: t.kind == .car && crowd.kind(t.model) == .heli ? Crowd.rotors(g, nil).hidden : [], isWorld: t.kind == .object, chosen: t.id == chosen && !posing); if posing, t.id == chosen, let s = g.skeleton { remember(s, item) }; return item
         }
-        items += crowd.riders(); if alive { items += crowd.items() }
-        return SceneFrame(frame: FrameU(), items: items, batches: batches, city: look)
+        if let b = brickItem { items.append(b) }; items += crowd.riders(); if alive { items += crowd.items() }
+        return SceneFrame(frame: FrameU(), items: items, batches: batches, city: look, fx: cloud(dt))
     }
 
     // MARK: saving
@@ -341,6 +359,7 @@ struct Act: Identifiable { let id: String, man: (String, String), woman: (String
             for k in lib.archive(e.rawValue + "pc/models/cdimages/componentpeds.img").keys where k.hasSuffix(".wdd") && !k.hasSuffix("_p.wdd") { let n = String(k.dropLast(4)); if seen.insert("p" + n).inserted { people.append(Choice(id: "person " + n, title: person(n), detail: [n, from].filter { !$0.isEmpty }.joined(separator: "  "), model: n, episode: e.rawValue, kind: .person)) } }
         }
         out[.car] = cars.sorted { $0.title.lowercased() < $1.title.lowercased() }; out[.person] = people.sorted { $0.title < $1.title }
+        out[.effect] = assets.effects.names.map { Choice(id: "effect \($0.0.rawValue)\($0.1)", title: $0.1.replacingOccurrences(of: "_", with: " "), detail: $0.0 == .iv ? "" : $0.0.title, model: $0.1, episode: $0.0.rawValue, kind: .effect) }
         out[.object] = assets.world(.iv).objectNames.map { Choice(id: "object " + $0, title: $0.replacingOccurrences(of: "_", with: " "), detail: "", model: $0, episode: "", kind: .object) }
         return out
     }

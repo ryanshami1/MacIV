@@ -228,18 +228,20 @@ struct PhoneFace: View {
 }
 
 struct PhoneView: View {
-    @EnvironmentObject var model: AppModel; @ObservedObject var desk: SaveDesk; @State private var slot = ""; @State private var phone: Handy?; @State private var down: Handy.Key?; @State private var speaker = WebSpeaker(); @State private var wheel: CGFloat = 0; @FocusState private var typing: Bool
+    @EnvironmentObject var model: AppModel; @ObservedObject var desk: SaveDesk; @State private var slot = ""; @State private var unread = false; @State private var phone: Handy?; @State private var down: Handy.Key?; @State private var speaker = WebSpeaker(); @State private var wheel: CGFloat = 0; @FocusState private var typing: Bool
     /// The game's own view of it: a little from the side.
     static let turn = 24.0
     var body: some View {
         if let b = model.phone, desk.games != nil { VStack(spacing: 6) {
-            HStack(spacing: 18) { Pivot(items: (desk.games ?? []).map { ($0.url.path, "slot \(SaveShelf.number($0.file) ?? 0)") } + [("", "everything in the game")], pick: $slot); Spacer(minLength: 0) }
+            HStack(spacing: 18) { Pivot(items: slots.map { ($0.url.path, "slot \(SaveShelf.number($0.file) ?? 0)") } + [("", "everything in the game")], pick: $slot); Spacer(minLength: 0) }
             if let p = phone { handset(b, p).frame(maxWidth: .infinity, maxHeight: .infinity) } else { Color.clear }
-            Text(slot.isEmpty ? "Every text, person, ringtone and theme the game has." : "The phone as it is in this save. What you change on it here isn't saved.").font(.plain(12)).foregroundStyle(Metro.dim)
-        }.foregroundStyle(.white).padding(.horizontal, 28).padding(.bottom, 14).onAppear { if phone == nil { slot = desk.games?.first?.url.path ?? ""; load(b) }; typing = true }.onDisappear { speaker.hush() }.onChange(of: slot) { load(b) } }
+            Text(unread ? "The phone in this save can't be read, so this is one with everything in it." : slot.isEmpty ? "Every text, person, ringtone and theme the game has." : "The phone as it is in this save. What you change on it here isn't saved.").font(.plain(12)).foregroundStyle(Metro.dim)
+        }.foregroundStyle(.white).padding(.horizontal, 28).padding(.bottom, 14).onAppear { if phone == nil { slot = slots.first?.url.path ?? ""; load(b) }; typing = true }.onDisappear { speaker.hush() }.onChange(of: slot) { load(b) } }
         else { Loading(text: "switching on the phone").onAppear { model.readPhone(); desk.read(model.lib) } }
     }
-    private func load(_ b: PhoneBook) { speaker.hush(); let s = slot.isEmpty ? nil : (try? Data(contentsOf: URL(fileURLWithPath: slot))).flatMap { PhoneSave($0) }; phone = Handy(b, s ?? PhoneSave(everything: b)) }
+    /// The episodes have no phone of Niko's in their saves.
+    private var slots: [SaveShelf.Slot] { (desk.games ?? []).filter { $0.save?.game == 0 } }
+    private func load(_ b: PhoneBook) { speaker.hush(); let s = slot.isEmpty ? nil : (try? Data(contentsOf: URL(fileURLWithPath: slot))).flatMap { PhoneSave($0) }; unread = !slot.isEmpty && s == nil; phone = Handy(b, s ?? PhoneSave(everything: b)) }
     private func handset(_ b: PhoneBook, _ p: Handy) -> some View {
         GeometryReader { g in if let i = b.body { let shape = CGFloat(i.image.width) / CGFloat(i.image.height), h = min(g.size.height * 0.97, g.size.width / shape), w = h * shape, f = CGRect(x: i.face.minX * w, y: i.face.minY * h, width: i.face.width * w, height: i.face.height * h)
             ZStack(alignment: .topLeading) {

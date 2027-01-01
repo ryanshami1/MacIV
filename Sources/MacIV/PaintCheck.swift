@@ -1,0 +1,37 @@
+import Foundation
+import AppKit
+import simd
+
+/// `--paint <folder>`: paints on a car, a person, a building and a gun, saves them in memory and reads them back. Pictures go to the folder.
+enum PaintCheck {
+    @MainActor static func run(_ out: String) {
+        guard let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { print("no game"); return }
+        var bad = 0; func say(_ ok: Bool, _ s: String) { print(ok ? "ok  " : "BAD ", s); if !ok { bad += 1 } }; let a = Assets(lib), x = GameIndex(lib), dir = URL(fileURLWithPath: out); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let art = NSImage(size: .init(width: 200, height: 100), flipped: false) { r in NSColor.yellow.setFill(); r.fill(); NSColor.black.setFill(); NSRect(x: 0, y: 0, width: 100, height: 50).fill(); return true }.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        func shot(_ e: Easel, _ n: String) -> [UInt8] { guard let f = e.render(aspect: 1.6, dt: 0), let i = Snapshot.image(width: 960, height: 600, clear: (0.2, 0.22, 0.25), { Renderer.shared.draw($0, frame: f.frame, lights: f.lights, items: f.items, batches: f.batches) }) else { return [] }; Snapshot.save(i, dir.appendingPathComponent(n + ".png")); return [UInt8](i.dataProvider!.data! as Data) }
+        for n in ["infernus.wft", "m_y_cop.wdd", "w_ak47.wdr", "bus.wft", "admiral.wft"] {
+            guard let i = x.items.first(where: { $0.file == n }), let plain = a.bundle(i) else { say(false, "\(n) isn't there"); continue }; let (v, b) = Easel.dress(i, plain, a)
+            let pick = b.isCharacter ? Set(Dictionary(grouping: b.parts) { String($0.name.prefix(4)) }.compactMap { $0.value.first?.id }) : Set(b.parts.prefix(1).map(\.id)), e = Easel(); e.livery = v; e.show(b, Easel.shapes(b, pick, v), a.build(b, parts: pick, car: .one)); e.aim(yaw: 0.9, pitch: -0.25)
+            let one = shot(e, n + " 1"); var at: (Float, Float)?; search: for y in stride(from: Float(0.4), to: 0.7, by: 0.01) { for q in stride(from: Float(0.3), to: 0.72, by: 0.005) { let r = e.ray(q, y); if e.hit(r.0, r.1) != nil { at = (q, y); break search } } }
+            guard let p = at else { say(false, "\(n): nothing to touch in the middle, \(e.shapes.filter { !$0.solid }.count) of \(e.shapes.count) pieces, \(e.shapes.map { "\($0.picture) \($0.low) \($0.high)" }) seen from \(e.ray(0.5, 0.45)), \(b.skeleton?.bind.first as Any)"); continue }
+            e.brush.size = e.radius * 0.12; e.brush.color = [0.1, 0.9, 0.2]; let t0 = Date(); say(e.grab(p.0, p.1), "\(n): the brush touches it"); let first = Date().timeIntervalSince(t0); if let f = e.render(aspect: 1.6, dt: 0), let h = e.hit(e.ray(p.0, p.1).0, e.ray(p.0, p.1).1) { let w = f.items[0].world * SIMD4(h.at, 1), v = f.frame.viewProj * SIMD4(w.x - f.frame.eye.x, w.y - f.frame.eye.y, w.z - f.frame.eye.z, 1), at = SIMD2((v.x / v.w + 1) / 2, (1 - v.y / v.w) / 2), off = simd_length((at - SIMD2(p.0, p.1)) * SIMD2(960, 600)); say(off < 0.5, "\(n): the paint lands \(off) dots from the pointer") }; let t1 = Date(); for k in 1...10 { e.carry(p.0 + 0.012 * Float(k), p.1) }; let each = Date().timeIntervalSince(t1) / 10; e.letGo(); let two = shot(e, n + " 2")
+            func green(_ v: [UInt8]) -> Int { stride(from: 0, to: v.count - 3, by: 4).filter { max(v[$0], v[$0 + 2]) < 140 && Int(v[$0 + 1]) > Int(max(v[$0], v[$0 + 2])) + 50 }.count }
+            say(green(two) > green(one) + 300, "\(n): \(green(two) - green(one)) dots are green, first touch \(Int(first * 1000)) ms, then \(Int(each * 1000)) ms each, pictures \(e.sheets.keys.sorted())")
+            do { let files = try e.files(i, x), car = e.dressed(i, x), w = try Easel.writes(files, car); say(!w.isEmpty && w.allSatisfy { $0.data != nil }, "\(n): goes into \(w.map(\.name))")
+                for (k, f) in files.enumerated() where f.0.file != car?.2?.file { guard let r = Resource(w[k].data!), let old = Resource(f.0.load()) else { say(false, "\(n): saved file can't be read"); continue }
+                    say(r.v.count == old.v.count && memcmp(r.v.p, old.v.p, r.v.count) == 0, "\(n): only the picture changed in \(f.0.file)")
+                    for (t, want) in f.1 { let q = TextureData(name: t.name, width: t.width, height: t.height, format: t.format, levels: t.levels, data: r.p.slice(t.at, t.data.count), at: t.at).pixels()!.bytes, s = e.sheets.values.first { $0.t.name == t.name }!; var err = 0, far = 0, m = 0; for o in stride(from: 0, to: q.count, by: 4) { let g = s.now[o] != s.first[o] || s.now[o + 1] != s.first[o + 1]; if g { m += 1; err += abs(Int(q[o + 1]) - Int(want[o + 1])) } else { far += abs(Int(q[o + 1]) - Int(want[o + 1])) } }
+                        say(m > 0 && err / max(1, m) < 14 && far / max(1, q.count / 4 - m) < 8, "\(n): \(t.name) \(t.width)x\(t.height) reads back, \(m) dots painted, off by \(err / max(1, m)) there and \(far / max(1, q.count / 4 - m)) elsewhere") } }
+                if let car { let f = car.1, m = w.first { $0.name == f.write(nil).name }!, s = w.first { $0.name == i.stem + ".wtd" }!, r = Resource(m.data!)!, old = Resource(f.load())!, t = Models.textures(Resource(s.data!)!), was = Models.textures(Resource(car.2!.load())!)
+                    say(was.allSatisfy { o in t[o.key]?.data == o.value.data || files.contains { $0.1.contains { $0.0.name == o.value.name } } } && car.3.allSatisfy { t[joaat($0.name)] != nil }, "\(n): new pictures \(car.3.map(\.name)), the \(was.count) old ones are untouched")
+                    func sum(_ r: Resource, _ l: Int) -> [Int] { let q = Models.meshes(r, r.ptr(0xB4)!, level: l); return [q.count, q.reduce(0) { $0 + $1.indices.count }] }; func places(_ r: Resource) -> [SIMD3<Float>] { Models.meshes(r, r.ptr(0xB4)!).flatMap { m in m.indices.map { let v = m.vertices[Int($0)]; return SIMD3(v.px, v.py, v.pz) } } }
+                    say((0..<3).allSatisfy { sum(r, $0) == sum(old, $0) } && places(r) == places(old), "\(n): the car keeps its shape at every distance"); var fresh = a.bundle(i, data: m.data)!; let look = fresh.texture; let kept = (fresh.parts, fresh.skeleton, fresh.hung); fresh = ModelBundle(texture: { n, o in t[joaat(n)] ?? look(n, o) }); fresh.parts = kept.0; fresh.skeleton = kept.1; fresh.hung = kept.2
+                    let e2 = Easel(); e2.show(fresh, Easel.shapes(fresh, pick, v), a.build(fresh, parts: pick, car: .one)); e2.aim(yaw: 0.9, pitch: -0.25); let z = green(shot(e2, n + " saved")); say(abs(z - green(two)) < green(two) / 6 + 60, "\(n): saved and opened again it looks the same, \(z) green dots of \(green(two))") }
+            } catch { say(false, "\(n): \(error.localizedDescription)") }
+            e.tool = .eraser; e.brush.size = e.radius * 0.3; e.brush.soft = 0; _ = e.grab(p.0, p.1); for k in 1...10 { e.carry(p.0 + 0.012 * Float(k), p.1) }; e.letGo(); let left = green(shot(e, n + " 3")); say(left < green(two) / 3 + green(one) + 50, "\(n): the eraser brings the original back, \(left) green dots left")
+            e.undoLast(); let back = shot(e, n + " 3"); say(abs(green(back) - green(two)) < 40, "\(n): undo brings the paint back"); e.undoLast(); say(!e.dirty && !e.canUndo, "\(n): undone, it is as it was")
+            e.tool = .sticker; e.mirror = true; e.brush.sticker = Sticker(art); e.brush.size = e.radius * 0.2; _ = e.grab(p.0, p.1); e.letGo(); _ = shot(e, n + " 3"); say(e.dirty, "\(n): a sticker sticks")
+        }
+        print(bad == 0 ? "all good" : "\(bad) PROBLEMS")
+    }
+}

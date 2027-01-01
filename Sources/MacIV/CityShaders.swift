@@ -25,7 +25,7 @@ static float3 skyColor(float3 d, constant City& c, texture2d<float> noise, bool 
   float3 base = skyBase(d, c); float k = dot(d, c.sunDir.xyz), night = c.fog.z;
   float halo = 0.9375 - 0.0625 * k, s = pow(saturate(k * 12.58 - 11.616), 32.0) - halo * halo * halo + (0.5 * k + 0.5) * c.skyB.x * 0.8;
   float disc = smoothstep(0.99955, 0.9998, k) * c.skyB.y * (full ? 1 : 0), glow = saturate(s * 0.5) * 4 * (1 - night) + disc;
-  float3 sun = glow * c.corona.rgb, o = (min(sun * sun * sun * sun, 4.0) + sun + saturate(base * (1 - saturate(glow)))) * c.skyA.y;
+  float3 sun = glow * c.corona.rgb, o = (min(sun * sun * sun * sun, 4.0) + sun + saturate(base * (1 - saturate(glow * max(c.corona.r, max(c.corona.g, c.corona.b)))))) * c.skyA.y;
   if (night > 0) o += smoothstep(0.99985, 0.99993, k) * float3(0.9, 0.95, 1.0) * 3 * night * (full ? 1 : 0);
   if (!full || d.z < 0.005) return o * c.skyA.x;
   float2 p = d.xy / (d.z + 0.16);

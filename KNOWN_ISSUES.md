@@ -16,7 +16,7 @@ Checked against The Complete Edition: 344 cutscenes (GTA IV, The Lost and Damned
 
 ## Not drawn yet, in any cutscene
 
-- particle effects (smoke, fire, blood, muzzle flashes) and falling rain
+- pieces that fly off as small 3D objects: confetti, money, empty shells and debris. Smoke, fire, blood, flashes and rain are drawn
 - the picture on computers, cash machines and other screens that the game draws itself, which stay dark. TVs show a programme from the game, but not the one the scene had
 - vehicle paint may not be the colour the game picks
 
@@ -26,7 +26,7 @@ A few characters jump for a single frame in the game's own data, for example in 
 
 ## Sandbox and scenes
 
-- There are no helicopters or planes in the air. Trains and boats go through anything in their way, and nobody gets on or off a train. Only boats, cars and motorbikes have someone at the wheel you can see. Parked cars leave out spaces that are in a driving lane.
+- Planes can't land. Trains and boats go through anything in their way, and nobody gets on or off a train. Only boats, cars and motorbikes have someone at the wheel you can see. Parked cars leave out spaces that are in a driving lane.
 - People mostly keep to the pavement, but some cross away from the crossings and don't wait for the lights. Cars brake for them.
 - People get past walls by stepping aside or turning round, so now and then someone brushes a railing or a bench.
 - Nobody falls over or gets hurt: there is no physics.
@@ -41,7 +41,7 @@ A few characters jump for a single frame in the game's own data, for example in 
 - Every mission begins from a new game, so weapons, contacts or a car from earlier missions can be missing. Only a few missions have been tried in the game, and none all the way through.
 - The sandbox in the game has been tried with GTA IV itself, not with the episodes. You carry one weapon of each kind at a time, as always in the game.
 - For the episodes you choose the episode in the game's menu yourself, and the opening credits play first.
-- In missions you make, *get in this car* and *drive this car somewhere* haven't been tried in the game yet. Objects, Garry's Mod models, poses and car paths don't come along. Missions you make are for GTA IV itself, not the episodes.
+- In missions you make, all ten goals and the ways to fail have been tried in GTA IV itself. Missions in the episodes haven't. Garry's Mod models, effects, poses and car paths don't come along.
 
 ## i4
 
@@ -71,13 +71,13 @@ A few characters jump for a single frame in the game's own data, for example in 
 ## Mods and editing
 
 - Car tuning can't be used together with another mod that changes `handling.dat`, and the car tracker not with one that changes the game's `main.sco`.
-- tw@ shows the websites of the main story; the episodes' own pages aren't in it yet. Buying a ringtone, booking a date or answering a mission's email is only for show. A few links lead nowhere, as in the game.
+- In tw@, buying a ringtone, booking a date or answering a mission's email is only for show. A few links lead nowhere, as in the game.
 - On the radio, some songs only show the name of their file, because the game has no title for them.
 - Plugins (`.asi`, `.dll`) don't run in Liberty Pro Max, and it takes no changes to the episodes' IMG archives.
-- In RPF archives (the player's clothes, and sounds) files can be replaced, but not added or removed.
-- Sounds can't be made from WAV or MP3 files; only files already in the game's format can go in.
-- Models can be exported to OBJ, but not made from it.
-- OpenIV packages: adding, replacing and deleting files works. Steps that change single lines of a text or XML file are listed as left out.
+- Tried in GTA IV itself: it runs with your own models, sounds, animations, paint, city changes, city life settings and car tuning all in at once. It has moved, removed and added objects where they should be, loads your own models and plays an added animation. How all of these look and sound in the game hasn't been checked yet, and none of it has been tried in the episodes.
+- A building you move leaves its walls behind: you still bump into them, and can walk through it at its new place. Your own models can be walked through too.
+- Paint on a car mixes with the colour the game gives that car.
+- Scripts and collision can be looked at, not changed. Most script commands without a public name show as a number.
 - Mods for the Xbox 360 or PlayStation 3 version don't fit, and neither does Liberty Recompiled, which uses the Xbox 360 files.
 - `GTAIV.exe` can't be replaced, because MacIV needs it to open the archives.
 - Verifying or updating the game in Steam also takes the mods out, and undoes the downgrade to 1.0.8.0.

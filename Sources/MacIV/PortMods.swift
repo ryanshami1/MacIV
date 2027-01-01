@@ -32,11 +32,11 @@ struct PortMods: Sendable {
     }
 
     /// The file's path as the game sees it: a mod may keep its files in folders of its own.
-    private static func key(_ p: String) -> String {
+    static func key(_ p: String) -> String {
         let c = p.lowercased().split(separator: "/").map(String.init), at = c.firstIndex { ["tlad", "tbogt"].contains($0) } ?? c.firstIndex { ["common", "pc", "audio", "movies"].contains($0) } ?? 0; return c[at...].joined(separator: "/")
     }
     /// What a mod changes: files by their path, and by name what its .img archives hold, because those are all looked up together.
-    private func touches(_ m: Mod, _ key: GameKey) -> Set<String> {
+    func touches(_ m: Mod, _ key: GameKey) -> Set<String> {
         var out = Set<String>(); for p in m.files { if p.lowercased().hasSuffix(".img") { for n in ((try? Archives.img(dir.appendingPathComponent(m.name).appendingPathComponent(p), key)) ?? [:]).keys { out.insert("in archives: " + n) } } else { out.insert(Self.key(p)) } }; return out
     }
     private static func folder(_ title: String) -> String {
@@ -61,13 +61,14 @@ struct PortMods: Sendable {
             for x in g { guard back[x.name.lowercased()]?.load() == x.data else { throw ViewerError("\(x.name) didn't come out right, so nothing was installed.") } }
         }
         let made = touches(Mod(name: tmp.lastPathComponent, files: f.enumerator(atPath: tmp.path)?.compactMap { $0 as? String }.filter { var d: ObjCBool = false; return f.fileExists(atPath: tmp.appendingPathComponent($0).path, isDirectory: &d) && !d.boolValue } ?? [], date: Date()), lib.key)
-        for m in list() where m.name.lowercased() != name.lowercased() { if let c = touches(m, lib.key).intersection(made).sorted().first { throw ViewerError("“\(m.name)” already changes \((c.replacingOccurrences(of: "in archives: ", with: "") as NSString).lastPathComponent), and Liberty Pro Max can use only one of the two. Take “\(m.name)” out first.") } }
-        if let old = list().first(where: { $0.name.lowercased() == name.lowercased() }) { try remove(old, trash: trash) }
+        if let c = clash(made, except: name, lib) { throw c }
+        if let old = list().first(where: { $0.title.lowercased() == name.lowercased() }) { try remove(old, trash: trash); try f.moveItem(at: tmp, to: dir.appendingPathComponent(old.name)); return }
+        if let old = resting().first(where: { $0.title.lowercased() == name.lowercased() }) { try remove(old, on: false, trash: trash) }
         try f.moveItem(at: tmp, to: place)
     }
     /// Takes a mod out. It goes to the Trash, because the user may have put it there without MacIV.
-    func remove(_ m: Mod, trash: Bool = true) throws {
+    func remove(_ m: Mod, on: Bool = true, trash: Bool = true) throws {
         if Workshop.running() { throw ViewerError("The game is running. Quit it first, then try again.") }
-        guard !m.name.isEmpty, !m.name.contains("/"), !m.name.hasPrefix(".") else { return }; let u = dir.appendingPathComponent(m.name); if trash { try FileManager.default.trashItem(at: u, resultingItemURL: nil) } else { try FileManager.default.removeItem(at: u) }
+        guard !m.name.isEmpty, !m.name.contains("/"), !m.name.hasPrefix(".") else { return }; let u = (on ? dir : dir.appendingPathComponent(".maciv-off")).appendingPathComponent(m.name); if trash { try FileManager.default.trashItem(at: u, resultingItemURL: nil) } else { try FileManager.default.removeItem(at: u) }
     }
 }

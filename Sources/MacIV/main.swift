@@ -46,7 +46,10 @@ if args.count > 2, args[1] == "--names", let root = GameLibrary.guesses().compac
 if args.count > 2, args[1] == "--props" { Audit.props(args[2]) }
 if args.count > 1, args[1] == "--cast" { Audit.cast() }
 if args.count > 3, args[1] == "--mods" { ModCheck.run(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])) }
+if args.count > 1, args[1] == "--import" { ImportCheck.run() }
+if args.count > 1, args[1] == "--tools" { ToolCheck.run(args.dropFirst(2).map { $0 }) }
 if args.count > 1, args[1] == "--web" { WebCheck.run() }
+if args.count > 2, args[1] == "--websites" { SiteCheck.run(args[2]) }
 if args.count > 1, args[1] == "--guide" { Task { @MainActor in CityCheck.guide() }; RunLoop.main.run() }
 if args.count > 1, args[1] == "--radio" { Task { @MainActor in await CityCheck.radio() }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--extras" { let o = args[2]; Task { @MainActor in await CityCheck.extras(URL(fileURLWithPath: o)); exit(0) }; RunLoop.main.run() }
@@ -63,13 +66,20 @@ if args.count > 1, args[1] == "--fly" { CityCheck.fly(args.dropFirst(2).map { $0
 if args.count > 1, args[1] == "--clips" { CityCheck.clips(args.dropFirst(2).map { $0 }) }
 if args.count > 2, args[1] == "--gmod" { Audit.gmod(args.dropFirst(2).map { $0 }) }
 if args.count > 2, args[1] == "--tv" { TVCheck.run(args.dropFirst(2).map { $0 }) }
+if args.count > 2, args[1] == "--flight" { let o = args[2]; Task { @MainActor in await CityCheck.flight(o); exit(0) }; RunLoop.main.run() }
+if args.count > 3, args[1] == "--effects" { let o = args[2], p = args[3]; Task { @MainActor in await EffectCheck.run(o, p); exit(0) }; RunLoop.main.run() }
+if args.count > 2, args[1] == "--paint" { let o = args[2]; MainActor.assumeIsolated { PaintCheck.run(o) }; exit(0) }
 if args.count > 3, args[1] == "--pages" { let l = Array(args.dropFirst(2)).filter { !$0.hasPrefix("--") }; MainActor.assumeIsolated { MoreCheck.pages(l) } }
 if args.count > 1, args.count == 2 || args[2] == "--pictures", ["--saves", "--weapons", "--phone", "--tv"].contains(args[1]) { let w = args[1]; MainActor.assumeIsolated { MoreCheck.run(w) } }
 if args.count > 1, args[1] == "--missions" { CityCheck.missions() }
 if args.count > 1, args[1] == "--facing" { MainActor.assumeIsolated { CityCheck.facing() } }
+if args.count > 2, args[1] == "--city" { let o = args[2]; Task { @MainActor in await CityCheck.edit(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--sandbox" { let o = args[2]; Task { @MainActor in await CityCheck.sandbox(o); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--sound" { let o = args[2], h = args.count > 3 ? args[3] : ""; Task { @MainActor in await CityCheck.sound(o, h); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--rides" { let o = args[2]; Task { @MainActor in await CityCheck.rides(o); exit(0) }; RunLoop.main.run() }
+if args.count > 2, args[1] == "--trialmods" { GameCheck.mods(URL(fileURLWithPath: args[2]), Set(args.dropFirst(3))) }
+if args.count > 3, args[1] == "--trialstory" { GameCheck.story(URL(fileURLWithPath: args[2]), Int(args[3]) ?? 8, args.count > 4 ? Int(args[4]) ?? 0 : 0) }
+if args.count > 2, args[1] == "--trial" { GameCheck.missions(URL(fileURLWithPath: args[2])) }
 if args.count > 2, args[1] == "--play" { CityCheck.play(URL(fileURLWithPath: args[2])) }
 if args.count > 3, args[1] == "--faces" { let l = Array(args.dropFirst(2)); Task { @MainActor in await CityCheck.faces(l); exit(0) }; RunLoop.main.run() }
 if args.count > 2, args[1] == "--clip" { let o = args[2]; Task { @MainActor in await CityCheck.clip(o); exit(0) }; RunLoop.main.run() }

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Reads a long recording piece by piece, because some stations are one hour in a single file.
 final class TrackReader: @unchecked Sendable {
-    private struct Chunk { let start: Int, src: Int, value: Int32, index: Int32, left: Float, right: Float }
+    private struct Chunk { let start: Int, src: Int, value: Int32, index: Int32, left: Float, right: Float, plain: Bool; var size: Int { plain ? 1024 : 4096 } }
     let rate: Double, frames: Int; private let file: FileEntry; private var chunks: [Chunk] = []
     init?(_ e: FileEntry, name: String) {
         guard let i = SoundTrack.info(e), i.rate > 0 else { return nil }; file = e; rate = i.rate; let n = i.channels; let first = Blob(e.archive.read(e.offset, 0x400)), start = first.int(0x2C)
@@ -12,17 +12,18 @@ final class TrackReader: @unchecked Sendable {
         var full = 0; for q in 0..<n { full += h.int(start + h.int(start) + 16 * q + 4) }; let pcm = (h.int(start + 8) + 8 * full + 2047) / 2048 * 2048; guard full > 0, pcm > 0, pcm < size else { return nil }
         let names = [joaat(name + "_left"), joaat(name + "_right"), joaat(name + "_centre")]
         for k in 0..<blocks { let base = start + k * size; guard base + 64 < e.size else { break }; let b = Blob(e.archive.read(e.offset + base, min(pcm, e.size - base))), chans = b.int(0), seek = b.int(8)
-            for c in 0..<n { let ch = info + h.int(0x30 + 16 * c), states = h.int(ch + 0x34), st = ch + 0x38, id = h.u32(0x30 + 16 * c + 8); var l: Float = 0.707, r: Float = 0.707
+            for c in 0..<n { let ch = info + h.int(0x30 + 16 * c), states = h.int(ch + 0x34), st = ch + 0x38, plain = h.u32(ch + 0x1C) == 1, id = h.u32(0x30 + 16 * c + 8); var l: Float = 0.707, r: Float = 0.707
                 if id == names[0] || (n == 2 && !names.contains(id) && c == 0) { l = 1; r = 0 }; if id == names[1] || (n == 2 && !names.contains(id) && c == 1) { l = 0; r = 1 }; if n == 1 { l = 1; r = 1 }
                 let from = b.int(chans + 16 * c), count = b.int(chans + 16 * c + 4); guard count >= 0, count < 1 << 16 else { continue }
-                for j in 0..<count { let s = b.int(seek + 8 * (from + j)), i = s / 4096, src = base + pcm + (from + j) * 2048; guard s >= 0, i < states, s < frames, src + 2048 <= e.size else { continue }; chunks.append(Chunk(start: s, src: src, value: Int32(h.i16(st + 3 * i)), index: Int32(min(88, h.u8(st + 3 * i + 2))), left: l, right: r)) } } }
+                for j in 0..<count { let s = b.int(seek + 8 * (from + j)), i = s / 4096, src = base + pcm + (from + j) * 2048; guard s >= 0, plain || i < states, s < frames, src + 2048 <= e.size else { continue }; chunks.append(Chunk(start: s, src: src, value: plain ? 0 : Int32(h.i16(st + 3 * i)), index: plain ? 0 : Int32(min(88, h.u8(st + 3 * i + 2))), left: l, right: r, plain: plain)) } } }
         guard !chunks.isEmpty else { return nil }; chunks.sort { $0.start < $1.start }
     }
     /// Sound from one frame on, stopping at the end of the recording.
     func read(_ from: Int, _ count: Int) -> (left: [Float], right: [Float]) {
         let n = max(0, min(count, frames - from)); var L = [Float](repeating: 0, count: n), R = L; guard n > 0 else { return (L, R) }
-        var a = 0, b = chunks.count; while a < b { let m = (a + b) / 2; if chunks[m].start + 4096 <= from { a = m + 1 } else { b = m } }
+        var a = 0, b = chunks.count; while a < b { let m = (a + b) / 2; if chunks[m].start + chunks[m].size <= from { a = m + 1 } else { b = m } }
         while a < chunks.count, chunks[a].start < from + n { let c = chunks[a]; a += 1; let d = file.archive.read(file.offset + c.src, 2048); var p = c.value, x = c.index, w = c.start - from
+            if c.plain { let s = Blob(d); for q in 0..<min(1024, d.count / 2) { if w >= 0, w < n { let f = Float(s.i16(2 * q)) / 32768; L[w] += f * c.left; R[w] += f * c.right }; w += 1 }; continue }
             for byte in d { for code in [Int32(byte & 15), Int32(byte >> 4)] { let s = SoundTrack.step[Int(x)]; var q = s >> 3; if code & 1 != 0 { q += s >> 2 }; if code & 2 != 0 { q += s >> 1 }; if code & 4 != 0 { q += s }
                 p = min(32767, max(-32768, code & 8 != 0 ? p - q : p + q)); x = min(88, max(0, x + SoundTrack.shift[Int(code & 7)])); if w >= 0, w < n { let f = Float(p) / 32768; L[w] += f * c.left; R[w] += f * c.right }; w += 1 } } }
         return (L, R)

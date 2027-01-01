@@ -10,6 +10,8 @@ final class Assets: @unchecked Sendable {
     /// When each model and picture was last wanted, so a long flight can let go of what it left behind.
     private var used: [String: Int] = [:], round = 0
     private var worlds: [Episode: World] = [:]
+    /// The game's smoke, fire, blood and sparks.
+    private(set) lazy var effects: FxLibrary = FxLibrary(lib.root)
     private let worldLock = NSLock()
     func world(_ e: Episode) -> World { worldLock.lock(); defer { worldLock.unlock() }; if let w = worlds[e] { return w }; let before = ReadFile.misses, w = World(lib, e); if ReadFile.misses != before { torn.insert(e) }; worlds[e] = w; return w }
     /// Worlds that couldn't be read completely. The next place that is loaded reads them again, and everything made from them.
@@ -139,6 +141,8 @@ final class Assets: @unchecked Sendable {
         if let kids = r.ptr(0xD4), let sk = g.skeleton {
             for i in 0..<Int(r.v.u8(0x1F3)) {
                 guard let k = r.ptr(kids + 4 * i) else { continue }
+                // A helicopter's still blades are parts of their own.
+                let blade = r.v.short(k + 14); if blade < sk.bones.count, sk.bones[blade].name.lowercased().hasPrefix("static_rotor"), let q = r.ptr(k + 0x90) { finish(g, Models.meshes(r, q, inherit: mats, level: level).map { var m = $0; m.bone = blade; m.skinned = false; return m }, paint: cols, look) }
                 let bone = r.v.short(k + 14); guard let idx = sk.bones.firstIndex(where: { _ in true }).map({ _ in bone }), idx < sk.bones.count, sk.bones[idx].name.lowercased().hasPrefix("wheel") else { continue }
                 g.wheelBones.append(idx)
                 if g.wheel.isEmpty, let q = r.ptr(k + 0x90) { g.wheel = Models.meshes(r, q, inherit: mats, level: level).compactMap { gpu.mesh($0, lookup: look, paint: cols) } }

@@ -37,17 +37,18 @@ struct SaveEditor {
 
     /// The save with the changes. The original stays as it is.
     func changed(_ c: Change) throws -> Data {
-        var g = first, own: [(Int, UInt32)] = []
+        var g = first, own: [(Int, UInt32)] = [], open = c.islands
         func count(_ stat: Int, _ add: Int) { let v = (own.last { $0.0 == Self.stats + 4 * stat }?.1).map { Int($0) } ?? Blob(data).int(Self.stats + 4 * stat); own.append((Self.stats + 4 * stat, UInt32(v + add))) }
         if let id = c.story {
             guard let m = missions.first(where: { $0.id == id }), !m.passed else { throw ViewerError("That mission is done already.") }
-            var s = plan; guard s.finish(m.strand, m.index) else { throw ViewerError("The story can't be moved to that mission.") }; g = s.written()
+            var s = plan; guard s.finish(m.strand, m.index) else { throw ViewerError("The story can't be moved to that mission.") }; g = s.written(); open.formUnion(s.open)
             for k in s.done { let p = 26759 + 28 * k; g[p + 27] |= 8; let w = g[p + 26], a = 32872; g[a + 1] = min(g[a], g[a + 1] + w); let q = 13335 + 2 * Int(g[p]); g[q + 1] = min(g[q], g[q + 1] + w) }
             count(253, s.done.count); let whole = (0..<8).reduce(Float(0)) { n, k in let a = 32872 + 3 * k; return n + (g[a] > 0 ? Float(g[a + 1]) / Float(g[a]) * Float(bitPattern: UInt32(bitPattern: g[a + 2])) : 0) }; own.append((Self.stats, min(whole, 99.99).bitPattern))
             for (s, t) in [0: 3, 1: 4, 3: 7, 4: 8, 5: 9, 6: 10, 7: 13, 8: 16, 9: 17, 11: 18, 12: 19, 13: 22, 14: 23, 15: 24, 16: 25, 18: 26, 19: 27, 20: 29, 21: 28] where g[13336 + 2 * s] != first[13336 + 2 * s] { let a = 13335 + 2 * s; own.append((Self.stats + 4 * t, (g[a + 1] == g[a] ? 100 : Float(g[a + 1]) / Float(g[a]) * 100).bitPattern)) }
         }
-        let steps = c.islands.sorted().filter { (2...3).contains($0) && g[9933 + $0] == 0 }.map { (74, $0) } + c.houses.sorted().filter { (0..<5).contains($0) && g[9944 + 11 * $0] == 0 }.map { (77, $0) }
-        // Alderney comes after Algonquin; the game takes the last one opened as how far the player may go.
+        let steps = c.houses.sorted().filter { (0..<5).contains($0) && g[9944 + 11 * $0] == 0 }.map { (77, $0) }
+        // An island is open at once: the script's own mark, and the number that the police and the bridges go by, which is the last island that is open. The same two that the game's own step for it sets.
+        if let last = [2, 3].filter({ open.contains($0) && first[9933 + $0] == 0 }).map({ g[9933 + $0] = 1; return $0 }).last, Int32(bitPattern: Blob(data).u32(Self.stats + 4 * 363)) < last { own.append((Self.stats + 4 * 363, UInt32(last))) }
         if !steps.isEmpty { guard Story.insert(steps, &g) else { throw ViewerError("There is no room in this save's story for that right now. Play one mission further, save, and try again.") } }
         if let v = c.cash { guard cash != nil else { throw ViewerError("MacIV can't find the cash in this save.") }; guard (0...999_999_999).contains(v) else { throw ViewerError("Cash goes from $0 to $999,999,999.") }; for o in Self.money { own.append((o, UInt32(v))) }; own.append((Self.stats + 4 * 108, Float(v).bitPattern)) }
         var out = data; func put(_ o: Int, _ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { out.replaceSubrange(o..<o + 4, with: $0) } }
@@ -64,7 +65,8 @@ struct SaveEditor {
         private static let lists = [34285, 41566, 42287, 42608, 44209, 45410, 45811, 46852, 49013, 51654, 52935, 53176, 55257, 56058, 58219, 58940, 60701, 61262, 61423, 61984, 62545, 63346, 63747]
         private struct Step { let code: Int, arg: Int, mission: Int, label: String }
         private enum Part { case idle, on, over }
-        private var g: [Int32], steps: [[Step]] = [], part: [Part] = [], at: [Int] = [], from: [Int?] = [], ran: [Set<Int>] = [], flags: Set<Int>, signals: Set<Int>, level: Int, open: Set<Int>, busy: Set<Int> = [], paused: [Int: (Int, Int)] = [:], tries = 0
+        private(set) var open: Set<Int>
+        private var g: [Int32], steps: [[Step]] = [], part: [Part] = [], at: [Int] = [], from: [Int?] = [], ran: [Set<Int>] = [], flags: Set<Int>, signals: Set<Int>, level: Int, busy: Set<Int> = [], paused: [Int: (Int, Int)] = [:], tries = 0
         private(set) var done: [Int] = []
 
         static func text(_ g: [Int32], _ at: Int, _ words: Int) -> String { String(decoding: g[at..<at + words].flatMap { w in (0..<4).map { UInt8(truncatingIfNeeded: w >> (8 * $0)) } }.prefix { $0 != 0 }, as: UTF8.self) }
@@ -125,7 +127,7 @@ struct SaveEditor {
         private func trigger(_ s: Int, _ mission: Int) -> Int? { (0..<Int(g[32639])).first { g[26759 + 28 * $0] == s && g[26760 + 28 * $0] == mission } }
 
         /// The steps the game still has to do itself: phone book, map, places, clothes, what the police know. Everything else that was gone through is blank.
-        private static let keep: Set<Int> = Set([6, 7, 8, 15, 17, 18, 19, 20, 21, 22, 23, 59, 60, 61, 62, 63, 64, 65, 66, 72, 73, 74, 125, 126, 127, 133, 141, 143]).union(76...104).union([106, 107])
+        private static let keep: Set<Int> = Set([6, 7, 8, 15, 17, 18, 19, 20, 21, 22, 23, 59, 60, 61, 62, 63, 64, 65, 66, 72, 73, 125, 126, 127, 133, 141, 143]).union(76...104).union([106, 107])
         func written() -> [Int32] {
             var o = g; let last = Set(paused.values.map { [$0.0, $0.1] })
             for s in steps.indices { guard let f = from[s], !ran[s].isEmpty || g[Self.pos(s) + 2] == 0 else { continue }; let end = part[s] == .over ? (ran[s].max() ?? 0) + 1 : at[s], t = Self.lists[s] + 1, p = Self.pos(s)

@@ -24,7 +24,9 @@ struct TimeCycle: Sendable {
     private let rows: [[Float]]
     private static let hours: [Float] = [0, 5, 6, 7, 9, 12, 18, 19, 20, 21, 22, 24]
     init?(_ u: URL) {
-        guard let t = try? String(contentsOf: u, encoding: .isoLatin1) else { return nil }
+        guard let t = try? String(contentsOf: u, encoding: .isoLatin1) else { return nil }; self.init(t)
+    }
+    init?(_ t: String) {
         rows = t.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("/") }.map { $0.split(whereSeparator: \.isWhitespace).compactMap { Float($0) } }.filter { $0.count >= 120 }
         if rows.count < Weather.allCases.count * 11 { return nil }
     }

@@ -9,8 +9,16 @@ enum Paint {
         guard let r = Resource(file), t.at >= 0, t.at + t.data.count <= r.p.count else { throw ViewerError("This texture file couldn't be read.") }
         guard let s = CGImageSourceCreateWithURL(picture as CFURL, nil), let i = CGImageSourceCreateImageAtIndex(s, 0, nil) else { throw ViewerError("\(picture.lastPathComponent) isn't a picture MacIV can read.") }
         guard Models.blockBytes(t.format) > 0 || [21, 22, 50].contains(t.format) else { throw ViewerError("\(t.name) is in a format MacIV can't write.") }
-        var new = Data(); let full = try pixels(i)
-        defer { full.free() }
+        let full = try pixels(i); defer { full.free() }; return try put(full, r, file, t)
+    }
+    /// The same with dots that are already the right size: blue, green, red and alpha.
+    static func replace(_ file: Data, _ t: TextureData, bytes: Data) throws -> Data {
+        guard let r = Resource(file), t.at >= 0, t.at + t.data.count <= r.p.count, bytes.count == t.width * t.height * 4 else { throw ViewerError("This file couldn't be read.") }
+        guard Models.blockBytes(t.format) > 0 || [21, 22, 50].contains(t.format) else { throw ViewerError("\(t.name) is in a format MacIV can't write.") }
+        var b = [UInt8](bytes); return try b.withUnsafeMutableBytes { try put(vImage_Buffer(data: $0.baseAddress!, height: vImagePixelCount(t.height), width: vImagePixelCount(t.width), rowBytes: t.width * 4), r, file, t) }
+    }
+    private static func put(_ full: vImage_Buffer, _ r: Resource, _ file: Data, _ t: TextureData) throws -> Data {
+        var new = Data()
         for l in 0..<t.levels { let w = max(1, t.width >> l), h = max(1, t.height >> l); new += encode(try scale(full, w, h), w, h, t.format) }
         guard new.count == t.data.count else { throw ViewerError("The picture came out the wrong size.") }
         new.copyBytes(to: UnsafeMutableRawBufferPointer(start: r.p.p + t.at, count: new.count)); return try pack(r, header: file.prefix(12))
@@ -26,6 +34,9 @@ enum Paint {
         var a: UInt32 = 1, b: UInt32 = 0; all.withUnsafeBytes { p in var i = 0; while i < p.count { let e = min(i + 5552, p.count); while i < e { a &+= UInt32(p[i]); b &+= a; i += 1 }; a %= 65521; b %= 65521 } }
         let sum = b << 16 | a; return header + Data([0x78, 0xDA]) + out.prefix(n) + Data([24, 16, 8, 0].map { UInt8(truncatingIfNeeded: sum >> $0) })
     }
+    /// A picture in a texture's format, followed by its smaller copies.
+    static func levels(_ i: CGImage, _ w: Int, _ h: Int, _ n: Int, _ f: UInt32) throws -> Data { let full = try pixels(i); defer { full.free() }; var o = Data(); for l in 0..<n { let a = max(1, w >> l), b = max(1, h >> l); o += encode(try scale(full, a, b), a, b, f) }; return o }
+    static func hasHoles(_ i: CGImage) -> Bool { guard let b = try? pixels(i) else { return false }; defer { b.free() }; for y in stride(from: 0, to: Int(b.height), by: 2) { let r = b.data + y * b.rowBytes; for x in stride(from: 0, to: Int(b.width), by: 2) where r.load(fromByteOffset: 4 * x + 3, as: UInt8.self) < 250 { return true } }; return false }
     private static func pixels(_ i: CGImage) throws -> vImage_Buffer {
         var f = vImage_CGImageFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.first.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))!, b = vImage_Buffer()
         guard vImageBuffer_InitWithCGImage(&b, &f, nil, i, vImage_Flags(kvImageNoFlags)) == kvImageNoError else { throw ViewerError("That picture couldn't be read.") }; return b

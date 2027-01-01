@@ -10,11 +10,11 @@ extension AppModel {
     /// Puts the changed cars into Liberty Pro Max's mods folder, or takes them out when nothing is changed any more.
     func installTuning() {
         guard let g = garage else { return }; let f = g.files(tunes), n = tunes.values.filter { !$0.isEmpty }.count
-        port("putting your cars in the game") { m, l in if f.isEmpty { if let old = m.list().first(where: { $0.name == Garage.title }) { try m.remove(old) }; return "every car drives as it used to" }; try m.install(Garage.title, f.map { Write(archive: nil, name: $0.key, data: $0.value) }, l); return n == 1 ? "1 tuned car is in Liberty Pro Max" : "\(n) tuned cars are in Liberty Pro Max" }
+        port("putting your cars in the game") { m, l in if f.isEmpty { if let old = m.list().first(where: { $0.title == Garage.title }) { try m.remove(old) }; return "every car drives as it used to" }; try m.install(Garage.title, f.map { Write(archive: nil, name: $0.key, data: $0.value) }, l); return n == 1 ? "1 tuned car is in Liberty Pro Max" : "\(n) tuned cars are in Liberty Pro Max" }
     }
     func track(_ on: Bool) { Tracker.on = on; objectWillChange.send() }
     func installTracker(_ on: Bool) {
-        port(on ? "adding the car tracker" : "taking the car tracker out") { m, l in if on { try m.install(Tracker.title, try Tracker.writes(l), l); return "your last car is on the map in Liberty Pro Max" }; if let old = m.list().first(where: { $0.name == Tracker.title }) { try m.remove(old) }; return "the car tracker is out" }
+        port(on ? "adding the car tracker" : "taking the car tracker out") { m, l in if on { try m.install(Tracker.title, try Tracker.writes(l), l); return "your last car is on the map in Liberty Pro Max" }; if let old = m.list().first(where: { $0.title == Tracker.title }) { try m.remove(old) }; return "the car tracker is out" }
     }
 }
 
@@ -30,7 +30,7 @@ struct CarsView: View {
                 Check(title: "in games opened from MacIV", on: Tracker.on) { model.track(!Tracker.on) }; Check(title: "in Liberty Pro Max itself", on: tracked) { model.installTracker(!tracked) }.disabled(model.busy)
             }.frame(width: 300).padding(.leading, 28).padding(.bottom, 14)
             if let c = g.cars.first(where: { $0.id == pick }) { CarPage(car: c, garage: g, modded: modded).id(c.id).arrive(50) } else { Text("pick a car").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
-        }.task(id: model.version) { let l = await Task.detached { PortMods().list().map(\.name) }.value; modded = l.contains(Garage.title); tracked = l.contains(Tracker.title) }.onAppear { if pick == nil { pick = CommandLine.arguments.firstIndex(of: "--car").flatMap { i in g.cars.first { $0.choice.model == CommandLine.arguments[min(i + 1, CommandLine.arguments.count - 1)] }?.id } } } }
+        }.task(id: model.version) { let l = await Task.detached { PortMods().list().map(\.title) }.value; modded = l.contains(Garage.title); tracked = l.contains(Tracker.title) }.onAppear { if pick == nil { pick = CommandLine.arguments.firstIndex(of: "--car").flatMap { i in g.cars.first { $0.choice.model == CommandLine.arguments[min(i + 1, CommandLine.arguments.count - 1)] }?.id } } } }
         else { Loading(text: "opening the garage").frame(maxWidth: .infinity, maxHeight: .infinity).onAppear { model.readGarage() } }
     }
 }

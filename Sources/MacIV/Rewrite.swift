@@ -81,34 +81,57 @@ enum Rewriter {
         try out.write(padded((enc ? key.encrypt(h) : h) + (enc ? key.encrypt(nt) : nt)), at: 0); try out.finish(max(head, space.end) * block)
     }
 
-    // MARK: RPF2 and RPF3: files can be replaced, not added or removed
+    // MARK: RPF2 and RPF3
+
+    /// One line of an RPF's table. A folder says where its files start and how many there are; the game expects them in order, by name or by number.
+    private struct Line { var w: [UInt32]; var name = Data(), fresh: Data? = nil; let folder: Bool
+        var first: Int { get { Int(w[2] & 0x7FFFFFFF) } set { w[2] = 0x80000000 | UInt32(newValue) } }
+        var count: Int { get { Int(w[3] & 0x0FFFFFFF) } set { w[3] = w[3] & 0xF0000000 | UInt32(newValue) } }
+        var text: String { String(decoding: name, as: UTF8.self).lowercased() } }
+
+    /// The number a sound archive knows a file by: `#123`, eight hexadecimal digits, or the name itself.
+    static func number(_ name: String) -> UInt32 {
+        if name.hasPrefix("#"), let n = UInt32(name.dropFirst()) { return n }
+        let s = ((name as NSString).lastPathComponent as NSString).deletingPathExtension; return s.count == 8 ? UInt32(s, radix: 16) ?? joaat(s) : joaat(s)
+    }
 
     private static func rpf(_ ops: [ArchiveOp], _ u: URL, _ key: GameKey) throws {
-        let f = try ReadFile(u), h = f.read(0, 20); guard h.count == 20 else { throw ViewerError("\(u.lastPathComponent) is empty.") }
+        let f = try ReadFile(u); var h = f.read(0, 20); guard h.count == 20 else { throw ViewerError("\(u.lastPathComponent) is empty.") }
         let named = u32(h, 0) == 0x32465052, size = Int(u32(h, 4)), n = Int(u32(h, 8)), enc = u32(h, 16) != 0
         guard named || u32(h, 0) == 0x33465052 else { throw ViewerError("\(u.lastPathComponent) isn't an RPF archive.") }
         var t = f.read(0x800, size); if enc { t = key.decrypt(t) }; guard t.count == size, n * 16 <= size else { throw ViewerError("\(u.lastPathComponent) is damaged.") }
-        let b = Blob(t); var at: [Int: (Int, Int)] = [:], byName: [String: Int] = [:]
-        for i in 0..<n {
-            let off = b.u32(i * 16 + 8); if off >> 31 != 0 { continue }
-            let res = named && b.u32(i * 16 + 12) & 0xC0000000 != 0, len = b.int(i * 16 + 4)
-            at[i] = (Int(res ? off & 0x7FFFFF00 : off) / block, (len + block - 1) / block)
-            byName[named ? b.cstr(n * 16 + b.int(i * 16)).lowercased() : "#\(b.u32(i * 16))"] = i
-        }
-        var todo: [(Int, Data)] = []
+        let b = Blob(t); var used = 0
+        var lines: [Line] = (0..<n).map { i in let w = (0..<4).map { b.u32(i * 16 + 4 * $0) }; var l = Line(w: w, folder: w[2] >> 31 != 0)
+            if named { l.name = Data(b.cstr(n * 16 + Int(w[0])).utf8); used = max(used, Int(w[0]) + l.name.count + 1) }; return l }
+        guard lines.allSatisfy({ !$0.folder || $0.first + $0.count <= n }) else { throw ViewerError("\(u.lastPathComponent) is damaged.") }
+        func res(_ l: Line) -> Bool { named && l.w[3] & 0xC0000000 != 0 }
         for op in ops {
-            guard let d = op.data else { throw ViewerError("Files can't be removed from an RPF archive.") }
-            guard let i = byName[op.name.lowercased()] else { throw ViewerError("New files can't be added to an RPF archive (\(op.name)).") }
-            todo.append((i, d)); at[i] = nil
+            let k = op.name.lowercased(), at = lines.firstIndex { !$0.folder && (named ? $0.text == k : $0.w[0] == number(k)) }
+            guard let d = op.data else {
+                guard let at else { throw ViewerError("\(op.name) isn't in \(u.lastPathComponent).") }; lines.remove(at: at)
+                for i in lines.indices where lines[i].folder { if lines[i].first > at { lines[i].first -= 1 } else if at < lines[i].first + lines[i].count { lines[i].count -= 1 } }; continue
+            }
+            if let at { guard res(lines[at]) == (named && isResource(d)) else { throw ViewerError("\(op.name) isn't the same type as the one it replaces.") }; lines[at].fresh = d; continue }
+            guard named ? !k.isEmpty && k.utf8.count < 128 && k.utf8.allSatisfy({ $0 > 32 && $0 < 127 && $0 != 47 && $0 != 92 }) : k.hasPrefix("#") else { throw ViewerError("\(op.name) isn't a name the game can use here.") }
+            // New files go where the others are: into the folder that holds the most.
+            func files(_ l: Line) -> Int { (l.first..<l.first + l.count).filter { !lines[$0].folder }.count }
+            guard let dir = lines.indices.filter({ lines[$0].folder }).max(by: { files(lines[$0]) < files(lines[$1]) }) else { throw ViewerError("\(u.lastPathComponent) has no folder to put files in.") }
+            var l = Line(w: [named ? UInt32(used) : number(k), 0, 0, 0], folder: false); if named { l.name = Data(op.name.utf8); used += l.name.count + 1; if isResource(d) { l.w[3] = 0x80000000 } }; l.fresh = d
+            let a = lines[dir].first, all = lines[dir].count, to = (a..<a + all).first { named ? lines[$0].text > k : lines[$0].w[0] > l.w[0] } ?? a + all
+            for i in lines.indices where lines[i].folder && i != dir && lines[i].first >= to { lines[i].first += 1 }
+            if lines[dir].w[1] == UInt32(all) { lines[dir].w[1] += 1 }; lines[dir].count += 1; lines.insert(l, at: to)
         }
-        var space = Space([(0, (0x800 + size + block - 1) / block)] + at.values); let out = try Out(u)
-        for (i, d) in todo {
-            let o = space.take((d.count + block - 1) / block) * block, was = named && b.u32(i * 16 + 12) & 0xC0000000 != 0
-            guard o + d.count < 0x7FFFFFFF else { throw ViewerError("\(u.lastPathComponent) would get too big.") }
-            guard was == (named && isResource(d)) else { throw ViewerError("That file isn't the same type as the one it replaces.") }
-            put(UInt32(d.count), &t, i * 16 + 4); put(UInt32(o) | (was ? u32(d, 4) & 0xFF : 0), &t, i * 16 + 8); put(was ? u32(d, 8) : UInt32(d.count), &t, i * 16 + 12)
-            if !d.isEmpty { try out.write(padded(d), at: o) }
+        // A longer table can reach into the first files; those move out of the way.
+        let whole = max(size, (lines.count * 16 + used + block - 1) / block * block), head = (0x800 + whole + block - 1) / block
+        func place(_ l: Line) -> Int { Int(res(l) ? l.w[2] & 0x7FFFFF00 : l.w[2]) }
+        for i in lines.indices where !lines[i].folder && lines[i].fresh == nil && lines[i].w[1] > 0 && place(lines[i]) < head * block { lines[i].fresh = f.read(place(lines[i]), Int(lines[i].w[1])) }
+        var space = Space([(0, head)] + lines.filter { !$0.folder && $0.fresh == nil }.map { (place($0) / block, (Int($0.w[1]) + block - 1) / block) }); let out = try Out(u)
+        for i in lines.indices { guard let d = lines[i].fresh else { continue }
+            let o = space.take((d.count + block - 1) / block) * block, r = res(lines[i]); guard o + d.count < 0x7FFFFFFF else { throw ViewerError("\(u.lastPathComponent) would get too big.") }
+            lines[i].w[1] = UInt32(d.count); lines[i].w[2] = UInt32(o) | (r ? u32(d, 4) & 0xFF : 0); lines[i].w[3] = r ? u32(d, 8) : UInt32(d.count); if !d.isEmpty { try out.write(padded(d), at: o) }
         }
-        try out.write(enc ? key.encrypt(t) : t, at: 0x800); try out.finish(space.end * block)
+        var new = Data(count: whole); for (i, l) in lines.enumerated() { for k in 0..<4 { put(l.w[k], &new, i * 16 + 4 * k) }; if named { let at = lines.count * 16 + Int(l.w[0]); new.replaceSubrange(at..<at + l.name.count, with: l.name) } }
+        if lines.count == n, whole == size { new.replaceSubrange((n * 16 + used)..., with: t[(t.startIndex + n * 16 + used)...]) }        // nothing added or removed: what follows the names stays too
+        put(UInt32(whole), &h, 4); put(UInt32(lines.count), &h, 8); try out.write(h, at: 0); try out.write(enc ? key.encrypt(new) : new, at: 0x800); try out.finish(space.end * block)
     }
 }

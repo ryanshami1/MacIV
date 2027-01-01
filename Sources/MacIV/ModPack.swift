@@ -3,7 +3,8 @@ import Foundation
 /// A mod the user wants to install, worked out into single file changes they can look over first.
 struct ModPlan: Identifiable {
     struct Spot: Hashable { let archive: String?, name: String, exists: Bool
-        var text: String { (archive.map { $0 + "  /  " } ?? "") + name } }
+        var place: String { (archive.map { $0 + "/" } ?? "") + name }
+        var text: String { (archive.map { $0 + "  /  " } ?? "") + (name.hasPrefix("#") ? UInt32(name.dropFirst()).map { String(format: "sound %08x", $0) } ?? name : name) } }
     struct Item: Identifiable { let id: Int, file: String, source: URL?, spots: [Spot]; var pick: Set<Int>, note: String?; var blocked = false, program = false }
     let id = UUID(), title: String; var items: [Item], skipped: [String]; let temp: URL?
     var count: Int { items.reduce(0) { $0 + $1.pick.count } }
@@ -64,7 +65,6 @@ struct ModPlan: Identifiable {
         var i = i; guard let s = i.source, let h = try? FileHandle(forReadingFrom: s), let d = try? h.read(upToCount: 16) else { return i }
         i.program = d.prefix(2) == Data("MZ".utf8)                                    // any Windows program, whatever it is called
         if resources.contains(ext), !Rewriter.isResource(d) { i.pick = []; i.blocked = true; i.note = "not a PC version GTA IV file" }
-        if i.spots.contains(where: { $0.archive?.lowercased().hasSuffix(".rpf") == true && !$0.exists }) { i.pick = []; i.blocked = true; i.note = "new files can't be added to an RPF archive" }
         return i
     }
 
@@ -73,20 +73,22 @@ struct ModPlan: Identifiable {
         var archives: [String: String] = [:], loose: [String: String] = [:], folders: [String: String] = [:], inside: [String: [(String, String)]] = [:], has = Set<String>()
         init(_ lib: GameLibrary, _ x: GameIndex) {
             for a in x.archives where a.id != GameIndex.loose { archives[a.id.lowercased()] = a.id; add(a.id) }
-            for i in x.items { if i.loose != nil { loose[i.name.lowercased()] = i.name; add(i.name) } else if i.kind != .audio { inside[i.file, default: []].append((i.archive, i.file)); has.insert(i.archive.lowercased() + "/" + i.file) } }
+            for i in x.items { if i.loose != nil { loose[i.name.lowercased()] = i.name; add(i.name) } else { if i.kind != .audio { inside[i.file, default: []].append((i.archive, i.file)) }; has.insert(i.archive.lowercased() + "/" + (i.kind == .audio ? i.raw : i.file)) } }
         }
         private mutating func add(_ p: String) { var c = p.split(separator: "/").dropLast(); while !c.isEmpty { let f = c.joined(separator: "/"); folders[f.lowercased()] = f; c = c.dropLast() } }
+        /// Sound archives know their files by number only.
+        private func inner(_ a: String, _ n: String) -> ModPlan.Spot { let l = a.lowercased(), name = l.hasSuffix(".rpf") && l.contains("audio/") ? "#\(Rewriter.number(n))" : n; return .init(archive: a, name: name, exists: has.contains(l + "/" + name.lowercased())) }
         /// Uses the folders the mod came in: `.../pc/models/cdimages/vehicles.img/infernus.wft`, `.../common/data/handling.dat`.
         func path(_ c: [String]) -> [ModPlan.Spot] {
             for s in c.indices {
                 let t = Array(c[s...]), low = t.map { $0.lowercased() }
-                if t.count > 1, let a = archives[low.dropLast().joined(separator: "/")] { return [.init(archive: a, name: t.last!, exists: has.contains(a.lowercased() + "/" + low.last!))] }
+                if t.count > 1, let a = archives[low.dropLast().joined(separator: "/")] { return [inner(a, t.last!)] }
                 let whole = low.joined(separator: "/"); if let a = archives[whole] ?? loose[whole] { if t.count > 1 || whole != "readme.txt" { return [.init(archive: nil, name: a, exists: true)] } }
                 if t.count > 2, let f = folders[low.dropLast().joined(separator: "/")], ["pc", "common", "tlad", "tbogt"].contains(low[0]) { return [.init(archive: nil, name: f + "/" + t.last!, exists: false)] }
             }
             // A folder named after an archive, without the path to it.
             guard c.count > 1, case let a = c[c.count - 2].lowercased(), a.hasSuffix(".img") || a.hasSuffix(".rpf") else { return [] }
-            let n = c.last!; return archives.values.filter { $0.lowercased().hasSuffix("/" + a) }.sorted().map { .init(archive: $0, name: n, exists: has.contains($0.lowercased() + "/" + n.lowercased())) }
+            let n = c.last!; return archives.values.filter { $0.lowercased().hasSuffix("/" + a) }.sorted().map { inner($0, n) }
         }
         /// Every place that already has a file of this name.
         func named(_ n: String) -> [ModPlan.Spot] {
@@ -96,7 +98,7 @@ struct ModPlan: Identifiable {
         func spot(_ archive: String?, _ name: String) -> ModPlan.Spot? {
             let p = name.replacingOccurrences(of: "\\", with: "/")
             guard let archive else { return .init(archive: nil, name: loose[p.lowercased()] ?? archives[p.lowercased()] ?? p, exists: loose[p.lowercased()] != nil || archives[p.lowercased()] != nil) }
-            guard let a = archives[archive.replacingOccurrences(of: "\\", with: "/").lowercased()] else { return nil }; return .init(archive: a, name: p, exists: has.contains(a.lowercased() + "/" + p.lowercased()))
+            guard let a = archives[archive.replacingOccurrences(of: "\\", with: "/").lowercased()] else { return nil }; return inner(a, p)
         }
     }
 
@@ -108,6 +110,23 @@ struct ModPlan: Identifiable {
         let doc = try XMLDocument(contentsOf: x, options: [.nodeLoadExternalEntitiesNever]), map = Map(lib, index); guard let root = doc.rootElement() else { throw ViewerError("This OpenIV package is damaged.") }
         if let t = root.attribute(forName: "target")?.stringValue?.lowercased(), !["iv", "eflc", "gta4", "gtaiv", "episodesfromlibertycity"].contains(t) { throw ViewerError("This package is made for another game (\(t)).") }
         let top = x.deletingLastPathComponent().resolvingSymlinksInPath(), base = top.appendingPathComponent("content"), home = base.path + "/"; var items: [Item] = [], skipped: [String] = []
+        /// What a file looks like so far: as an earlier step left it, or as it is in the game.
+        func now(_ s: Spot) throws -> Data? {
+            if let i = items.last(where: { $0.spots[0].archive?.lowercased() == s.archive?.lowercased() && $0.spots[0].name.lowercased() == s.name.lowercased() }) { return try i.source.map { try Data(contentsOf: $0) } }
+            guard s.exists else { return nil }; if let a = s.archive { return lib.archive(a)[s.name.lowercased()]?.load() }; return try Data(contentsOf: lib.root.appendingPathComponent(s.name))
+        }
+        /// Runs the steps that change single lines or nodes, and puts the outcome in as a whole file.
+        func edit(_ n: XMLElement, _ archive: String?, _ kind: String) {
+            let path = n.attribute(forName: "path")?.stringValue ?? ""; guard !path.isEmpty, let s = map.spot(archive, path) else { skipped.append("\(path) (\(archive ?? "?") isn't in this game)"); return }
+            do {
+                let make = n.attribute(forName: "createIfNotExist")?.stringValue?.lowercased() == "true"; guard let old = try now(s) ?? (make && kind == "text" ? Data() : nil) else { skipped.append("\(path) (not in this game)"); return }
+                // Lines are changed in text only, never in programs or the game's packed files.
+                if old.starts(with: Data("MZ".utf8)) || old.starts(with: Data("RSC".utf8)) { skipped.append("\(path) (not a text file)"); return }
+                var missed: [String] = []; let new = kind == "text" ? try PackSteps.text(old, n, &missed) : try PackSteps.xml(old, n, &missed); skipped += missed.map { "\(s.name): \($0)" }; guard new != old else { return }
+                let u = top.appendingPathComponent("made-" + UUID().uuidString); try new.write(to: u); items.removeAll { $0.spots[0].archive?.lowercased() == s.archive?.lowercased() && $0.spots[0].name.lowercased() == s.name.lowercased() }
+                let steps = n.children?.filter { $0.kind == .element }.count ?? 0; items.append(check(.init(id: (items.map(\.id).max() ?? -1) + 1, file: s.name, source: u, spots: [s], pick: [0], note: "\(steps) change\(steps == 1 ? "" : "s") inside the file"), (s.name as NSString).pathExtension.lowercased()))
+            } catch { skipped.append("\(path) (\(error.localizedDescription))") }
+        }
         func go(_ e: XMLElement, _ archive: String?) {
             for case let n as XMLElement in e.children ?? [] {
                 let text = (n.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines), kind = n.name ?? ""
@@ -115,10 +134,12 @@ struct ModPlan: Identifiable {
                 case "add", "file", "delete":
                     let src = n.attribute(forName: "source")?.stringValue?.replacingOccurrences(of: "\\", with: "/"), u = src.map { base.appendingPathComponent($0).resolvingSymlinksInPath() }
                     guard let s = map.spot(archive, text), !text.isEmpty else { skipped.append("\(text) (\(archive ?? "?") isn't in this game)"); continue }
-                    if kind == "delete" { if s.exists { items.append(.init(id: items.count, file: "remove " + s.name, source: nil, spots: [s], pick: [0], note: nil)) }; continue }
+                    if kind == "delete" { if s.exists { items.append(.init(id: (items.map(\.id).max() ?? -1) + 1, file: "remove " + s.name, source: nil, spots: [s], pick: [0], note: nil)) }; continue }
                     guard let u, u.path.hasPrefix(home), plain(u, .regular) else { skipped.append("\(text) (not in the package)"); continue }
-                    items.append(check(.init(id: items.count, file: src!, source: u, spots: [s], pick: [0], note: nil), (s.name as NSString).pathExtension.lowercased()))
+                    items.append(check(.init(id: (items.map(\.id).max() ?? -1) + 1, file: src!, source: u, spots: [s], pick: [0], note: nil), (s.name as NSString).pathExtension.lowercased()))
                 case "archive": if archive != nil { skipped.append("an archive inside an archive") } else { go(n, n.attribute(forName: "path")?.stringValue) }
+                case "text", "xml": edit(n, archive, kind)
+                case "defragmentation": continue                                                // MacIV leaves no holes that matter
                 default: skipped.append("a “\(kind)” step, which MacIV doesn't support")
                 }
             }
@@ -126,5 +147,51 @@ struct ModPlan: Identifiable {
         for c in root.elements(forName: "content") { go(c, nil) }
         let name = (try? doc.nodes(forXPath: "//metadata/name").first?.stringValue) ?? nil
         return ModPlan(title: name.flatMap { $0.isEmpty ? nil : $0 } ?? title, items: items, skipped: skipped, temp: temp)
+    }
+}
+
+/// The steps of an OpenIV package that change part of a file. The format doesn't say what happens when several lines fit: here an insertion goes to the first, a replacement and a removal to all.
+enum PackSteps {
+    static func fits(_ line: String, _ want: String, _ how: String) -> Bool {
+        switch how.lowercased() {
+        case "startwith": return line.hasPrefix(want)
+        case "mask":
+            // Only * and ? mean something; everything else stands for itself.
+            let l = Array(line), m = Array(want); var i = 0, j = 0, star = -1, back = 0
+            while i < l.count { if j < m.count, m[j] == "?" || (m[j] == l[i] && m[j] != "*") { i += 1; j += 1 } else if j < m.count, m[j] == "*" { star = j; back = i; j += 1 } else if star >= 0 { j = star + 1; back += 1; i = back } else { return false } }
+            while j < m.count, m[j] == "*" { j += 1 }; return j == m.count
+        default: return line == want }
+    }
+    static func text(_ old: Data, _ n: XMLElement, _ missed: inout [String]) throws -> Data {
+        // Latin 1 gives every byte back as it was; only files that say so are read as UTF-8.
+        let mark = Data([0xEF, 0xBB, 0xBF]), utf = old.starts(with: mark), code: String.Encoding = utf ? .utf8 : .isoLatin1; guard let whole = String(data: utf ? old.dropFirst(3) : old, encoding: code) else { throw ViewerError("can't be read as text") }
+        let end = whole.contains("\r\n") || old.isEmpty ? "\r\n" : "\n"; var lines = whole.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n"); let closed = lines.last == ""; if closed { lines.removeLast() }
+        for case let c as XMLElement in n.children ?? [] {
+            let body = (c.stringValue ?? "").replacingOccurrences(of: "\r\n", with: "\n"), new = body.components(separatedBy: "\n"), want = c.attribute(forName: "line")?.stringValue ?? "", how = c.attribute(forName: "condition")?.stringValue ?? "Equal"
+            switch c.name ?? "" {
+            case "add": lines += new
+            case "insert": if let i = lines.firstIndex(where: { fits($0, want, how) }) { lines.insert(contentsOf: new, at: c.attribute(forName: "where")?.stringValue?.lowercased() == "before" ? i : i + 1) } else { missed.append("no line like “\(want)”") }
+            case "replace": if lines.contains(where: { fits($0, want, how) }) { lines = lines.flatMap { fits($0, want, how) ? new : [$0] } } else { missed.append("no line like “\(want)”") }
+            case "delete": let k = lines.count; lines.removeAll { fits($0, body, how) }; if lines.count == k { missed.append("no line like “\(body)”") }
+            default: missed.append("a “\(c.name ?? "")” step, which MacIV doesn't know") }
+        }
+        guard let d = (lines.joined(separator: end) + (closed || old.isEmpty ? end : "")).data(using: code) else { throw ViewerError("has a letter the game can't show") }; return (utf ? mark : Data()) + d
+    }
+    static func xml(_ old: Data, _ n: XMLElement, _ missed: inout [String]) throws -> Data {
+        let doc = try XMLDocument(data: old, options: [.nodeLoadExternalEntitiesNever, .nodePreserveAll]); var did = false
+        for case let c as XMLElement in n.children ?? [] {
+            let path = c.attribute(forName: "xpath")?.stringValue ?? ""; guard !path.isEmpty, let at = try? doc.nodes(forXPath: path).first else { missed.append("nothing at \(path)"); continue }
+            let new = (c.children ?? []).filter { $0.kind != .text || !($0.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.compactMap { $0.copy() as? XMLNode }, up = at.parent as? XMLElement
+            switch c.name ?? "" {
+            case "add":
+                let how = c.attribute(forName: "append")?.stringValue?.lowercased() ?? "last"
+                if how == "before" || how == "after" { guard let up else { missed.append("nothing can go beside \(path)"); continue }; for (k, x) in new.enumerated() { up.insertChild(x, at: at.index + (how == "after" ? 1 + k : 0)) } }
+                else if let e = at as? XMLElement { for (k, x) in new.enumerated() { how == "first" ? e.insertChild(x, at: k) : e.addChild(x) } } else { missed.append("nothing can go into \(path)"); continue }
+            case "replace": guard let up else { missed.append("\(path) can't be replaced"); continue }; if at.kind == .attribute { at.stringValue = c.stringValue } else { let k = at.index; up.removeChild(at: k); for (j, x) in new.enumerated() { up.insertChild(x, at: k + j) } }
+            case "remove": if at.kind == .attribute, let name = at.name { up?.removeAttribute(forName: name) } else if up != nil { at.detach() } else { missed.append("\(path) can't be removed"); continue }
+            default: missed.append("a “\(c.name ?? "")” step, which MacIV doesn't know"); continue }
+            did = true
+        }
+        return did ? doc.xmlData(options: [.nodePreserveAll]) : old
     }
 }

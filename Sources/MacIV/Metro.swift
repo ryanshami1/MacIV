@@ -6,8 +6,8 @@ enum Metro {
     static let cobalt = Color(red: 0.0, green: 0.31, blue: 0.94), emerald = Color(red: 0, green: 0.54, blue: 0), cyan = Color(red: 0.06, green: 0.55, blue: 0.78), magenta = Color(red: 0.85, green: 0, blue: 0.45)
     static let orange = Color(red: 0.87, green: 0.36, blue: 0), violet = Color(red: 0.55, green: 0.1, blue: 0.85), teal = Color(red: 0, green: 0.5, blue: 0.5), steel = Color(red: 0.32, green: 0.38, blue: 0.47)
     static let accent = cobalt
-    static func color(_ k: Kind) -> Color { switch k { case .model: cyan; case .texture: magenta; case .animation: orange; case .audio: emerald; case .cutscene: cobalt; case .text: violet; case .other: steel } }
-    static func icon(_ k: Kind) -> String { switch k { case .model: "cube"; case .texture: "photo"; case .animation: "figure.walk"; case .audio: "speaker.wave.2"; case .cutscene: "film"; case .text: "text.alignleft"; case .other: "doc" } }
+    static func color(_ k: Kind) -> Color { switch k { case .model: cyan; case .texture: magenta; case .effect: Color(red: 0.85, green: 0.12, blue: 0.1); case .animation: orange; case .audio: emerald; case .cutscene: cobalt; case .script: steel; case .collision: teal; case .text: violet; case .other: steel } }
+    static func icon(_ k: Kind) -> String { switch k { case .model: "cube"; case .texture: "photo"; case .effect: "flame"; case .animation: "figure.walk"; case .audio: "speaker.wave.2"; case .cutscene: "film"; case .script: "curlybraces"; case .collision: "square.stack.3d.down.right"; case .text: "text.alignleft"; case .other: "doc" } }
 }
 extension Font {
     static func light(_ s: CGFloat) -> Font { .system(size: s, weight: .light) }

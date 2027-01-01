@@ -5,27 +5,34 @@ import CryptoKit
 struct Write { let archive: String?, name: String, data: Data?
     var place: String { (archive.map { $0 + "/" } ?? "") + name } }
 
-struct Change: Codable { let archive: String?, name: String, before: String?, beforeHash: String?, afterHash: String?
+struct Change: Codable { let archive: String?, name: String; var before: String?, beforeHash: String?, afterHash: String?
+    /// Kept only while the change is switched off; otherwise the game has it, or the next change on the same file.
+    var after: String? = nil
     var place: String { (archive.map { $0 + "/" } ?? "") + name } }
-struct Edit: Codable, Identifiable { let id: UUID, title: String, date: Date, changes: [Change]; var finished = false }
+/// `mod` marks one that came as a package or files from elsewhere, rather than a change made here.
+struct Edit: Codable, Identifiable { let id: UUID, title: String, date: Date; var changes: [Change], finished = false, off: Bool? = nil, mod: Bool? = nil }
 
 /// Everything that changes the game goes through here. Each archive is copied, the copy is changed and checked, and only then
 /// swapped in. The state before MacIV's first change is kept, and so is what every single change replaced.
 final class Workshop: @unchecked Sendable {
     let lib: GameLibrary, dir: URL
-    private struct State: Codable { var edits: [Edit] = [], added: [String] = [] }
-    private var state = State(); private let lock = NSLock(), fm = FileManager.default
+    struct State: Codable { var edits: [Edit] = [], added: [String] = [] }
+    /// The list as it was before a rearrangement that hasn't finished, and what the game's files are to be after it.
+    struct Pending: Codable { struct Mark: Codable { let archive: String?, name: String, hash: String? }; let old: State, marks: [Mark] }
+    var state = State(); let lock = NSLock(); private let fm = FileManager.default
     var edits: [Edit] { lock.lock(); defer { lock.unlock() }; return state.edits.reversed() }
     private var originals: URL { dir.appendingPathComponent("originals") }
     private var stateFile: URL { dir.appendingPathComponent("changes.json") }
+    var pendingFile: URL { dir.appendingPathComponent("unfinished.json") }
 
     init(_ l: GameLibrary) throws {
         lib = l; let h = String(format: "%08x", joaat(l.root.resolvingSymlinksInPath().path))
         dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MacIV/Backups/\(h)")
         guard let d = try? Data(contentsOf: stateFile) else { return }
         do { state = try JSONDecoder().decode(State.self, from: d) } catch { throw ViewerError("MacIV's list of changes is damaged, so editing is off. It is in \(dir.path).") }
+        try recover()
     }
-    private func save() throws { try fm.createDirectory(at: dir, withIntermediateDirectories: true); try JSONEncoder().encode(state).write(to: stateFile, options: .atomic) }
+    func save() throws { try fm.createDirectory(at: dir, withIntermediateDirectories: true); try JSONEncoder().encode(state).write(to: stateFile, options: .atomic) }
     static func hash(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
 
     /// A path inside the game folder in the spelling it has on disk. Refuses anything that could lead outside.
@@ -40,33 +47,17 @@ final class Workshop: @unchecked Sendable {
         do { try p.run() } catch { return false }; p.waitUntilExit(); return p.terminationStatus == 0
     }
 
-    func apply(_ title: String, _ writes: [Write]) throws {
+    func apply(_ title: String, _ writes: [Write], mod: Bool = false) throws {
         lock.lock(); defer { lock.unlock() }
         var seen = Set<String>(); let w = Array(writes.reversed().filter { seen.insert($0.place.lowercased()).inserted }.reversed()); guard !w.isEmpty else { throw ViewerError("There's nothing to change.") }
-        let id = UUID(), keep = dir.appendingPathComponent(id.uuidString)
-        do { try run(w, keep: keep) { state.edits.append(Edit(id: id, title: title, date: Date(), changes: $0)); try save() } }
+        try snapshot(w); let id = UUID(), keep = dir.appendingPathComponent(id.uuidString)
+        do { try run(w, keep: keep) { state.edits.append(Edit(id: id, title: title, date: Date(), changes: $0, mod: mod ? true : nil)); try save() } }
         catch { state.edits.removeAll { $0.id == id }; try? save(); try? fm.removeItem(at: keep); throw error }
         state.edits[state.edits.count - 1].finished = true; try save()
     }
 
-    func undo(_ id: UUID) throws {
-        lock.lock(); defer { lock.unlock() }
-        guard let i = state.edits.firstIndex(where: { $0.id == id }) else { return }; let e = state.edits[i], keep = dir.appendingPathComponent(id.uuidString)
-        func clash(_ a: Change, _ b: Change) -> Bool { let x = a.place.lowercased(), y = b.place.lowercased(); return x == y || x.hasPrefix(y + "/") || y.hasPrefix(x + "/") }
-        if let l = state.edits[(i + 1)...].last(where: { o in o.changes.contains { c in e.changes.contains { clash($0, c) } } }) { throw ViewerError("Undo “\(l.title)” first. It changed the same files later.") }
-        var back: [Write] = []
-        for (a, l) in Dictionary(grouping: e.changes, by: { $0.archive }) {
-            let now = try a.map { try contents(of: $0) }
-            for c in l {
-                let d = a == nil ? try? Data(contentsOf: url(c.name), options: .mappedIfSafe) : now?[c.name.lowercased()]?.load(), h = d.map(Self.hash)
-                if h == c.beforeHash { continue }                                     // never got that far, or already back
-                guard h == c.afterHash else { throw ViewerError("\(c.name) was changed by something else since. Nothing was undone; use “restore everything” to go back to the originals.") }
-                back.append(.init(archive: a, name: c.name, data: try c.before.map { try Data(contentsOf: keep.appendingPathComponent($0), options: .mappedIfSafe) }))
-            }
-        }
-        if !back.isEmpty { try run(back, keep: nil) { _ in } }
-        state.edits.remove(at: i); try save(); try? fm.removeItem(at: keep)
-    }
+    /// Takes one change out, also when others came after it.
+    func undo(_ id: UUID) throws { try arrange { $0.filter { $0.id != id }.map { ($0.id, $0.on) } } }
 
     /// Puts every touched file back to how it was before MacIV's first change.
     func restoreAll() throws {
@@ -78,10 +69,10 @@ final class Workshop: @unchecked Sendable {
         let old = state.edits; state = State(); try save(); for e in old { try? fm.removeItem(at: dir.appendingPathComponent(e.id.uuidString)) }; try? fm.removeItem(at: originals)
     }
 
-    private func contents(of archive: String) throws -> [String: FileEntry] { let u = try url(archive); return try u.pathExtension.lowercased() == "rpf" ? Archives.rpf(u, lib.key) : Archives.img(u, lib.key) }
+    func contents(of archive: String) throws -> [String: FileEntry] { let u = try url(archive); return try u.pathExtension.lowercased() == "rpf" ? Archives.rpf(u, lib.key) : Archives.img(u, lib.key) }
 
     /// Prepares all new files first, then swaps them in; if a swap fails, the ones already done are swapped back.
-    private func run(_ writes: [Write], keep: URL?, from clones: URL? = nil, record: ([Change]) throws -> Void) throws {
+    func run(_ writes: [Write], keep: URL?, from clones: URL? = nil, record: ([Change]) throws -> Void) throws {
         if Self.running() { throw ViewerError("The game is running. Quit it first, then try again.") }
         let tmp = lib.root.appendingPathComponent(".maciv-\(UUID().uuidString)"); try fm.createDirectory(at: tmp, withIntermediateDirectories: false); defer { try? fm.removeItem(at: tmp) }
         for n in (try? fm.contentsOfDirectory(atPath: lib.root.path)) ?? [] where n.hasPrefix(".maciv-") && n != tmp.lastPathComponent { try? fm.removeItem(at: lib.root.appendingPathComponent(n)) }      // left by a crash

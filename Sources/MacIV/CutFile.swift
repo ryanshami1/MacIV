@@ -2,10 +2,12 @@ import Foundation
 
 struct CutModel: Identifiable { let id: Int; let model: String; let anim: String; let faceAnim: String?
     var isPlayer: Bool { model.lowercased() == "player" } }
+/// An effect in a cutscene: what plays, when, and on whose body. The place and turn are from that bone.
+struct CutEffect { let name: String, model: Int, bone: Int, start: Double, end: Double, at: SIMD3<Float>, turn: SIMD3<Float> }
 struct Subtitle { let start: Double, length: Double; let key: String }
 
 struct CutSection {
-    var models: [CutModel] = [], lights: [String] = [], effects: [String] = []
+    var models: [CutModel] = [], lights: [String] = [], effects: [CutEffect] = []
     var orient: Float = 0, offset = SIMD3<Float>(), duration = 0.0
     var audio: String?, anim = "", camera = "camera_0"
     var vehicleColors: [Int: [Int]] = [:], removedBones: [Int: [Int]] = [:]
@@ -44,7 +46,8 @@ struct CutFile {
             case "PROPS": if n.count >= 3 { blank.pedProps[n[0], default: []].append((slot: n[2], index: n[1])) }
             case "MODELS": if w.count >= 3 { sec?.models.append(.init(id: n[0], model: w[1], anim: w[2], faceAnim: w.count > 3 && Int(w[3]) == nil ? w[3] : nil)) }
             case "LIGHTS": sec?.lights.append(w[0])
-            case "EFFECTS": sec?.effects.append(w[0].split(separator: ":").first.map(String.init) ?? w[0])
+            case "EFFECTS": if w.count >= 11 { func v(_ i: Int) -> SIMD3<Float> { .init(Float(f[i]), Float(f[i + 1]), Float(f[i + 2])) }; var k = w[0].split(separator: ":").first.map(String.init) ?? w[0]; if k.uppercased().hasPrefix("FX_") { k.removeFirst(3) }
+                sec?.effects.append(.init(name: k, model: n[1], bone: n[2], start: base + f[3] / 1000, end: base + f[4] / 1000, at: v(5), turn: v(8))) }
             case "VEHICLE_DETAILS": sec?.vehicleColors[n[0]] = Array(n.dropFirst(2))
             case "VEHICLE_REMOVAL": if n.count > 1 { sec?.removedBones[n[0], default: []].append(n[1]) }
             case "ORIENT": sec?.orient = Float(f[0])

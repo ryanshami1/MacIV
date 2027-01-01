@@ -60,19 +60,29 @@ function move() {
 }
 function button(x, y) { if (!desk) for (const k of ['back', 'forward', 'mail', 'home', 'address']) { const p = parts[k]; if (Math.abs(x - p[0]) < p[2] / 2 && Math.abs(y - p[1]) < p[3] / 2) return k } return '' }
 function look(e) { const r = stage.getBoundingClientRect(); mouse = [(e.clientX - r.left) / W, (e.clientY - r.top) / H]; const a = e.target.closest && e.target.closest('[data-href]'); over = a ? a.dataset.href : ''; pointer.classList.remove('off'); return move() }
+// A place on a page to type into. Only MacIV's own pages have them.
+let field = null;
+function fields() { for (const f of page.querySelectorAll('[data-field]')) f.dataset.v = f.textContent; }
+function leaveField() { if (field) { field.textContent = field.dataset.v; field = null } }
 let drag = null;
 stage.addEventListener('mousemove', e => { const [, y] = look(e); if (drag !== null) { scroll((y - drag) / .84 * whole); drag = y } });
 stage.addEventListener('mouseleave', () => { pointer.classList.add('off'); drag = null }); addEventListener('mouseup', () => drag = null);
 stage.addEventListener('mousedown', e => {
-  if (e.button) return; e.preventDefault(); if (waiting) return; const [x, y] = look(e), b = button(x, y); if (b !== 'back' && b !== 'forward') send('click');
+  if (e.button) return; e.preventDefault(); if (waiting) return; leaveField(); const [x, y] = look(e), b = button(x, y); if (b !== 'back' && b !== 'forward') send('click');
   if (b === 'address') { typing = ''; bar(); return } if (typing !== null) { typing = null; bar() }
   if (b === 'back' ? can[0] : b === 'forward' ? can[1] : b) { send(b); return }
   if (!desk && Math.abs(x - .865) < .012 && y > .16) { drag = y; const top = .16 + .84 * at / whole, h = .84 * high() / whole; if (y < top || y > top + h) scroll((y - top - h / 2) / .84 * whole); return }
+  const f = e.target.closest('[data-field]'); if (f) { field = f; f.textContent = f.dataset.v + '|'; return }
   if (over) send('go', over);
 });
 stage.addEventListener('wheel', e => { e.preventDefault(); scroll(e.deltaY * 640 / H); }, { passive: false });
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) return;
+  if (field && typing === null) {
+    e.preventDefault(); const was = field.dataset.v; let v = field.dataset.new && (e.key.length === 1 || e.key === 'Backspace') ? '' : was; if (e.key === 'Escape') { leaveField(); return } if (e.key === 'Tab') { const l = [...page.querySelectorAll('[data-field]')], n = l[(l.indexOf(field) + 1) % l.length]; leaveField(); field = n; n.textContent = n.dataset.v + '|'; return }
+    if (e.key === 'Enter') { if (!field.dataset.long) { leaveField(); return } v += '\\n' } else if (e.key === 'Backspace') v = [...v].slice(0, -1).join(''); else if (e.key.length === 1) v += e.key; if (v.length > +field.dataset.most || v === was) return;
+    delete field.dataset.new; field.dataset.v = v; field.textContent = v + '|'; send('key'); send('set', field.dataset.field + ' ' + v); return
+  }
   if (typing === null) { const d = { ArrowDown: 40, ArrowUp: -40, PageDown: 400, PageUp: -400, ' ': 400, Home: -1e6, End: 1e6 }[e.key]; if (d && !desk) { e.preventDefault(); scroll(d) } return }
   e.preventDefault(); if (e.key === 'Escape') typing = null; else if (e.key === 'Enter') { const t = typing.trim(); typing = null; if (t) { url = t; send('typed', t) } }
   else if (e.key === 'Backspace') { typing = typing.slice(0, -1); send('key') } else if (e.key.length === 1 && typing.length < 60) { typing += e.key; send('key') }
@@ -85,6 +95,7 @@ function press(w) {
   if (w === 'end') { scroll(1e6); return 'at the end' }
   if (w[0] === '=') { const p = parts.address; click(r.left + p[0] * W, r.top + p[1] * H); for (const c of [...w.slice(1), 'Enter']) dispatchEvent(new KeyboardEvent('keydown', { key: c })); return 'typed ' + w.slice(1) }
   if (parts[w]) return click(r.left + parts[w][0] * W, r.top + parts[w][1] * H);
+  if (w[0] === '@') { const [n, ...t] = w.slice(1).split(':'), f = [...page.querySelectorAll('[data-field]')].find(e => e.dataset.field === n); if (!f) return 'no field ' + n; const b = f.getBoundingClientRect(); scroll((b.top - r.top - .58 * H) * 640 / H); const q = f.getBoundingClientRect(); click(q.left + 5, q.top + 5); for (const c of t.join(':')) dispatchEvent(new KeyboardEvent('keydown', { key: c })); return 'typed ' + t }
   const a = [...page.querySelectorAll('[data-href]')].find(e => e.dataset.href === w); if (!a) return 'no link ' + w; let b = (a.querySelector('img') || a).getBoundingClientRect();
   scroll((b.top + b.height / 2 - r.top - .58 * H) * 640 / H); b = (a.querySelector('img') || a).getBoundingClientRect(); return click(b.left + b.width / 2, b.top + b.height / 2);
 }
@@ -96,7 +107,7 @@ function fill(o) { for (const e of page.querySelectorAll('[data-obj]')) if (e.da
   } scroll(0) }
 function show(p) {
   waiting = false; desk = p.desk; url = p.url; can = p.can; typing = null; over = ''; at = 0; $('own').textContent = p.css; page.style.background = p.back; port.style.background = p.back; page.innerHTML = p.html;
-  $('left').src = pic('webborders/' + p.side + 'left'); $('right').src = pic('webborders/' + p.side + 'right'); fill(p.fill); layout();
+  $('left').src = pic('webborders/' + p.side + 'left'); $('right').src = pic('webborders/' + p.side + 'right'); field = null; fields(); fill(p.fill); layout();
 }
 document.addEventListener('contextmenu', e => e.preventDefault()); page.addEventListener('load', () => scroll(0), true); page.addEventListener('error', e => e.target.style.visibility = 'hidden', true); layout(); send('ready');
 </script></body></html>

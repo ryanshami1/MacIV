@@ -60,7 +60,7 @@ extension SceneFrame {
         let l = Lens.shared, blurred = focus.map { $0.blur > 0 } ?? false; l.fit(out.width, out.height)
         let p = MTLRenderPassDescriptor(), c = p.colorAttachments[0]!; c.texture = l.many; c.resolveTexture = blurred ? l.color : out; c.loadAction = .clear; c.storeAction = .multisampleResolve; c.clearColor = .init(red: clear.0, green: clear.1, blue: clear.2, alpha: 1)
         p.depthAttachment.texture = l.manyDepth; p.depthAttachment.resolveTexture = l.depth; p.depthAttachment.loadAction = .clear; p.depthAttachment.clearDepth = 0; p.depthAttachment.storeAction = .multisampleResolve
-        guard let e = cb.makeRenderCommandEncoder(descriptor: p) else { return }; Renderer.shared.draw(e, frame: frame, lights: lights, items: items, batches: batches); e.endEncoding()
+        guard let e = cb.makeRenderCommandEncoder(descriptor: p) else { return }; Renderer.shared.draw(e, frame: frame, lights: lights, items: items, batches: batches, fx: fx); e.endEncoding()
         if blurred, let focus { l.apply(cb, l.depth, near: 0.05, far: 3000, focus, to: out) } else { l.measure(cb, l.depth, near: 0.05, far: 3000) }
     }
     /// The frame as a picture of any size.

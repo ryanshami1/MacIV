@@ -3,8 +3,14 @@ import simd
 
 /// Traffic and people that fill the streets around the camera by themselves, and the cars the player sends off.
 @MainActor final class Crowd {
-    struct Car { var look: Thing, at: SIMD3<Float>, yaw: Float, pitch: Float = 0, roll: Float = 0, speed: Float = 0, ways: [Roads.Way], i = 1, link = -1, lane = 0, spin: Float = 0, steer: Float = 0, waited: Float = 0, push: Float = 0, loop = false, done = false, top: Float = 12, braking: Float = 0, stood: Float = 0, driver: Thing? = nil, kind = Kind.car, rail: Rails.Train? = nil, uid = UUID() }
-    enum Kind: String { case car, bike, boat, train }
+    struct Car { var look: Thing, at: SIMD3<Float>, yaw: Float, pitch: Float = 0, roll: Float = 0, speed: Float = 0, ways: [Roads.Way], i = 1, link = -1, lane = 0, spin: Float = 0, steer: Float = 0, waited: Float = 0, push: Float = 0, loop = false, done = false, top: Float = 12, braking: Float = 0, stood: Float = 0, driver: Thing? = nil, kind = Kind.car, rail: Rails.Train? = nil, uid = UUID()
+        // In the air: where it took off, where it is going, how it moves and what is below it.
+        var home: SIMD3<Float>? = nil, goal: SIMD3<Float>? = nil, vel = SIMD3<Float>(), floor: Float = 0
+        /// Which way the model faces; the jets are built the other way round.
+        var turn: Float { kind == .plane ? yaw - .pi : yaw } }
+    enum Kind: String { case car, bike, boat, train, heli, plane }
+    /// What flies over the city, and how long until the next one.
+    var air: [Car] = [], nextAir: Float = 4
     struct Walker { var look: Thing, at: SIMD3<Float>, yaw: Float, link: Int, from: Int, to: Int, side: Float, off: Float, want: Float, act: String, upper: String? = nil, next = 0.0, stuck = 0, seen: [simd_float4x4]? = nil, age = 0.0, uid = UUID() }
     unowned let stage: SandboxStage; let assets: Assets
     private(set) var cars: [Car] = [], walkers: [Walker] = [], sent: [UUID: Car] = [:], roads: Roads?
@@ -12,11 +18,11 @@ import simd
     private(set) var boats: [Car] = [], trains: [Rails.Train] = [], water: Roads?, rails: Rails?
     private var kinds: [String: (kind: Kind, clips: String)] = [:], boatPool: [Thing] = [], lastBoat = 0.0; private let wagon = Thing(kind: .car, model: "subway_hi", episode: "", x: 0, y: 0, z: 0), cabin = Thing(kind: .car, model: "cablecar", episode: "", x: 0, y: 0, z: 0)
     func kind(_ model: String) -> Kind { kinds[model.lowercased()]?.kind ?? .car }
-    private var people: Population?, carPool: [Thing] = [], pedPool: [Thing] = [], models: [UInt32: String] = [:], parked: [(at: SIMD3<Float>, dir: SIMD3<Float>, look: Thing)] = [], parkedAt: SIMD3<Float>?, spaces: [Parking] = [], filled = false, clock = 0.0, time: Float = 0, loading = false, mix = Population.Mix(), sat: [String: [simd_float4x4]] = [:], moved: [String: simd_float4x4] = [:], episode: Episode?, lastCar = 0.0, lastPed = 0.0, checked = 0.0
+    private(set) var time: Float = 0; private var people: Population?, carPool: [Thing] = [], pedPool: [Thing] = [], models: [UInt32: String] = [:], parked: [(at: SIMD3<Float>, dir: SIMD3<Float>, look: Thing)] = [], parkedAt: SIMD3<Float>?, spaces: [Parking] = [], filled = false, clock = 0.0, loading = false, mix = Population.Mix(), sat: [String: [simd_float4x4]] = [:], moved: [String: simd_float4x4] = [:], episode: Episode?, lastCar = 0.0, lastPed = 0.0, checked = 0.0
     var alive = true { didSet { if !alive { empty() } } }
     init(_ s: SandboxStage, _ a: Assets) { stage = s; assets = a }
     /// Starts over, as after moving somewhere else.
-    func empty() { cars = []; boats = []; walkers = []; parked = []; parkedAt = nil; filled = false }
+    func empty() { cars = []; boats = []; air = []; nextAir = 4; walkers = []; parked = []; parkedAt = nil; filled = false }
     static func heading(_ yaw: Float) -> SIMD3<Float> { .init(-sin(yaw), cos(yaw), 0) }
     static func yaw(_ d: SIMD3<Float>) -> Float { atan2(-d.x, d.y) }
 
@@ -40,10 +46,10 @@ import simd
     static let bikes = ["faggio", "sanchez", "pcj", "nrg900", "zombieb", "bobber", "hellfury"]
     /// What sails around Liberty City: small ones more often than big ones.
     static let fleet = ["jetmax", "squalo", "tropic", "dinghy", "jetmax", "squalo", "tropic", "dinghy", "marquis", "predator", "reefer", "tuga"]
-    private func newPerson() -> Thing? {
+    func newPerson() -> Thing? {
         if pedPool.count >= 18, Int.random(in: 0..<7) > 0 { return pedPool.randomElement() }
         guard let p = people, let n = Population.pick(mix, p.people), assets.lib.find(n + ".wdd", .iv) != nil else { return pedPool.randomElement() }; let t = Thing(kind: .person, model: n, episode: "", x: 0, y: 0, z: 0, look: Int.random(in: 0..<10000)); pedPool.append(t)
-        if pedPool.count > 24, let i = pedPool.firstIndex(where: { q in !walkers.contains { $0.look.id == q.id } && !cars.contains { $0.driver?.id == q.id } }) { stage.letGo(pedPool.remove(at: i)) }; return t
+        if pedPool.count > 24, let i = pedPool.firstIndex(where: { q in !walkers.contains { $0.look.id == q.id } && !(cars + air + sent.values).contains { $0.driver?.id == q.id } }) { stage.letGo(pedPool.remove(at: i)) }; return t
     }
 
     // MARK: cars
@@ -100,6 +106,7 @@ import simd
 
     /// Sends a placed car off along its path, or on its own way. Returns why not, if it can't.
     func send(_ t: Thing) -> String? {
+        if flies(t) { sent[t.id] = lift(t); return nil }
         guard let r = roads else { return nil }; let f = Self.heading(t.turn), sort = kind(t.model), r0 = sort == .boat ? water ?? r : r
         if t.drive == "path", let p = t.route, !p.isEmpty { let w = Self.ways(t, sort == .boat ? nil : r); guard w.count > 1 else { return nil }; var c = Car(look: t, at: t.at, yaw: t.turn, ways: w); c.kind = sort; if sort == .bike || sort == .boat { c.driver = newPerson() }; c.loop = simd_distance(w[0].at, w[w.count - 1].at) < 16 && w.count > 3; sent[t.id] = c; return nil }
         if sort == .train { guard let rails, let (i, n) = track(t.at) else { return "that train is too far from its rails. Put it on or under them, or give it a path" }; var c = Car(look: t, at: t.at, yaw: t.turn, ways: []); c.kind = .train; c.rail = Rails.Train(track: i, cars: 1, s: n, speed: 0); ride(&c, rails, 0); sent[t.id] = c; return nil }
@@ -128,7 +135,7 @@ import simd
     }
     func recallAll() { sent = [:] }
     /// The line a car with its own path will take, worked out again only when it changes.
-    func path(_ t: Thing) -> [SIMD3<Float>] { if let l = line, l.0 == t.id, l.1 == t.at, l.2 == t.route ?? [] { return l.3 }; let p = Self.ways(t, kind(t.model) == .boat ? nil : roads).map(\.at); line = (t.id, t.at, t.route ?? [], p); return p }
+    func path(_ t: Thing) -> [SIMD3<Float>] { if let l = line, l.0 == t.id, l.1 == t.at, l.2 == t.route ?? [] { return l.3 }; let p = flies(t) ? [t.at] + (t.route ?? []).filter { $0.count == 3 }.map { SIMD3($0[0], $0[1], $0[2]) } : Self.ways(t, kind(t.model) == .boat ? nil : roads).map(\.at); line = (t.id, t.at, t.route ?? [], p); return p }
     private var line: (UUID, SIMD3<Float>, [[Float]], [SIMD3<Float>])?
     func recall(_ id: UUID) { sent[id] = nil }
     var parkedCount: Int { parked.count }; var parkedAtKerb: [SIMD3<Float>] { parked.map(\.at) }
@@ -200,9 +207,9 @@ import simd
         func round(_ p: SIMD3<Float>) -> [(UUID?, SIMD3<Float>, Float, SIMD3<Float>)] { let k = square(p); var o: [(UUID?, SIMD3<Float>, Float, SIMD3<Float>)] = []; for x in Int32(-1)...1 { for y in Int32(-1)...1 { for i in squares[k &+ .init(x, y)] ?? [] where simd_distance_squared(all[i].1, p) < 1700 { o.append(all[i]) } } }; return o }
         // Two cars from the pool can share a look, so a car skips what is on top of it, not what shares its name.
         for i in cars.indices { let at = cars[i].at, yaw = cars[i].yaw, f = Self.heading(yaw), near = round(at).filter { simd_distance($0.1, at + f * 1.2) > 0.05 && simd_distance($0.1, at - f * 1.3) > 0.05 }.map { ($0.1, $0.2, $0.3) }; grow(&cars[i]); drive(&cars[i], dt, near) }
-        if alive { sail(eye); if let r = rails { r.step(&trains, dt) } }
+        if alive { sky(dt); sail(eye); if let r = rails { r.step(&trains, dt) } }
         for i in boats.indices { let at = boats[i].at, near = boats.indices.filter { $0 != i }.map { (boats[$0].at, Float(4), Self.heading(boats[$0].yaw) * boats[$0].speed) }.filter { simd_distance($0.0, at) < 40 }; grow(&boats[i]); drive(&boats[i], dt, near) }
-        for (id, _) in sent { guard let t = stage.things.first(where: { $0.id == id }), t.drive != nil, t.drive != "park" else { sent[id] = nil; continue }; if sent[id]!.rail != nil, let r = rails { ride(&sent[id]!, r, dt); continue }; let near = round(sent[id]!.at).filter { $0.0 != id }.map { ($0.1, $0.2, $0.3) }; grow(&sent[id]!); drive(&sent[id]!, dt, near) }
+        for (id, _) in sent { guard let t = stage.things.first(where: { $0.id == id }), t.drive != nil, t.drive != "park" else { sent[id] = nil; continue }; if sent[id]!.rail != nil, let r = rails { ride(&sent[id]!, r, dt); continue }; if sent[id]!.kind == .heli || sent[id]!.kind == .plane { fly(&sent[id]!, dt); continue }; let near = round(sent[id]!.at).filter { $0.0 != id }.map { ($0.1, $0.2, $0.3) }; grow(&sent[id]!); drive(&sent[id]!, dt, near) }
         for i in walkers.indices { walkers[i].age += Double(dt); if walkers[i].link >= 0 { walk(&walkers[i], dt) } }
     }
 
@@ -222,7 +229,7 @@ import simd
         if let k = g.forks.first(where: { $0 < p.count }) { let c = s.bind[k].columns.3, o = SIMD3<Float>(c.x, c.y, c.z), q = simd_quatf(angle: steer, axis: [0, 0, 1]), turn = trs(o, q) * trs(-o, noRotation); for i in p.indices { let n = s.bones[i].name.lowercased(), front = p[i].columns.3.y > 0.3; if g.wheelBones.contains(i) { let m = p[i].columns.3, w = trs([m.x, m.y, m.z], r * simd_quatf(s.bind[i])); p[i] = front ? turn * w : w } else if n.hasPrefix("forks_") || n.hasPrefix("hbgrip") || n.hasPrefix("headlight") && front { p[i] = turn * p[i] } }; return p }
         for b in g.wheelBones where b < p.count { let c = p[b].columns.3, front = c.y > 0.3; p[b] = trs(.init(c.x, c.y, c.z), (front ? simd_quatf(angle: steer, axis: [0, 0, 1]) : noRotation) * r * simd_quatf(s.bind[b])) }; return p
     }
-    static func place(_ c: Car, _ foot: Float) -> simd_float4x4 { trs(c.at, simd_quatf(angle: c.yaw, axis: [0, 0, 1]) * simd_quatf(angle: c.pitch, axis: [1, 0, 0]) * simd_quatf(angle: c.roll, axis: [0, 1, 0])) * trs([0, 0, -foot], noRotation) }
+    static func place(_ c: Car, _ foot: Float) -> simd_float4x4 { trs(c.at, simd_quatf(angle: c.yaw, axis: [0, 0, 1]) * simd_quatf(angle: c.pitch, axis: [1, 0, 0]) * simd_quatf(angle: c.roll, axis: [0, 1, 0]) * (c.kind == .plane ? simd_quatf(angle: .pi, axis: [0, 0, 1]) : noRotation)) * trs([0, 0, -foot], noRotation) }
     func items() -> [SceneItem] {
         var out: [SceneItem] = []; let eye = stage.camera.eye
         for c in cars { guard let (g, foot) = stage.model(c.look, far: simd_distance(c.at, eye) > 38), !g.meshes.isEmpty else { continue }; let w = Self.place(c, foot); out.append(SceneItem(model: g, world: w, pose: Self.wheels(g, spin: c.spin, steer: c.steer)))
@@ -230,6 +237,7 @@ import simd
         for c in boats { guard let (g, foot) = stage.model(c.look, far: simd_distance(c.at, eye) > 90), !g.meshes.isEmpty else { continue }; let w = Self.place(c, foot); out.append(SceneItem(model: g, world: w, pose: nil)); if let d = c.driver, simd_distance(c.at, eye) < 120, let s = seat(d, g, w, c) { out.append(s) } }
         if let r = rails { for t in trains { let k = r.tracks[t.track], look = k.loop ? wagon : cabin; for i in 0..<t.cars { let q = k.loop ? k.car(t.s + (Float(i) - Float(t.cars - 1) / 2) * Rails.long) : (at: k.at(t.s), yaw: atan2(-(k.points[k.points.count - 1] - k.points[0]).x, (k.points[k.points.count - 1] - k.points[0]).y), pitch: Float(0)); guard simd_distance(q.at, eye) < 420, let (g, foot) = stage.model(look, far: simd_distance(q.at, eye) > 90), !g.meshes.isEmpty else { continue }
             out.append(SceneItem(model: g, world: trs(q.at, simd_quatf(angle: q.yaw, axis: [0, 0, 1]) * simd_quatf(angle: q.pitch, axis: [1, 0, 0])) * trs([0, 0, k.loop ? -foot : 0], noRotation), pose: nil)) } } }
+        out += airItems()
         for p in parked { guard let (g, foot) = stage.model(p.look, far: simd_distance(p.at, eye) > 38), !g.meshes.isEmpty else { continue }; out.append(SceneItem(model: g, world: trs(p.at - [0, 0, foot], simd_quatf(angle: Self.yaw(p.dir), axis: [0, 0, 1])), pose: nil)) }
         for i in walkers.indices { let w = walkers[i], d = simd_distance(w.at, eye); guard let (g, foot) = stage.model(w.look, far: d > 22), !g.meshes.isEmpty, let s = g.skeleton, let c = stage.clip(w.look, w.act) else { continue }
             func frame(_ c: AnimClip) -> Float { Float((w.age * 30).truncatingRemainder(dividingBy: Double(max(1, c.frames - 1)))) }; let f = frame(c); var pose = w.seen
@@ -248,7 +256,7 @@ import simd
             out.append(CityLightU(at: .init(c.at + up + f * (long - 0.1), 24), color: .init(5.2, 5, 4.1, 0), aim: .init(dir, 0.80)))
             let face = min(1, abs(simd_dot(simd_normalize(to), f)) * 1.6), stop = c.braking > 0.4 || c.speed < 0.1
             for k in [Float(-1), 1] { let p = c.at + up + r * wide * k + f * (front ? long + 0.05 : -long - 0.05), s: Float = front ? 0.42 : stop ? 0.3 : 0.2; out.append(CityLightU(at: .init(p, 0.5), color: .init(front ? [8, 7.7, 6.4] : stop ? [9, 0.7, 0.4] : [3.4, 0.22, 0.12], s * face), aim: .init(0, 0, 0, 2))) } }
-        return out
+        return out + airLights()
     }
     /// Someone behind the wheel.
     func seat(_ d: Thing, _ car: GPUModel, _ world: simd_float4x4, _ c: Car) -> SceneItem? {

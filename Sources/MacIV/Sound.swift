@@ -28,7 +28,7 @@ final class SoundTrack: @unchecked Sendable {
         let pcmOffset = (b.int(dataStart + 8) + 8 * fullChunks + 2047) / 2048 * 2048
         for c in 0..<n {
             let ch = info + b.int(0x30 + 16 * c), stateCount = b.int(ch + 0x34)
-            let st = ch + 0x38
+            let st = ch + 0x38, plain = b.u32(ch + 0x1C) == 1
             // Left and right go to their own side; the centre (speech) goes to both, 3 dB down.
             let h = b.u32(0x30 + 16 * c + 8); var gl: Float = 0.707, gr: Float = 0.707
             if h == names[0] || (n == 2 && !names.contains(h) && c == 0) { gl = 1; gr = 0 }
@@ -40,6 +40,8 @@ final class SoundTrack: @unchecked Sendable {
                 let first = b.int(chans + 16 * c), chunks = b.int(chans + 16 * c + 4)
                 for j in 0..<chunks {
                     let start = b.int(seek + 8 * (first + j)), si = start / 4096
+                    // A few recordings are kept as they are, 1,024 samples in a piece.
+                    if plain { let src = pcm + (first + j) * 2048; for q in 0..<1024 where start + q < total && src + 2 * q + 2 <= b.count { let f = Float(b.i16(src + 2 * q)) / 32768; L[start + q] += f * gl; R[start + q] += f * gr }; continue }
                     guard si < stateCount, start < total else { continue }
                     var p = Int32(b.i16(st + 3 * si)), x = Int32(min(88, b.u8(st + 3 * si + 2))), w = start
                     let src = pcm + (first + j) * 2048; guard src + 2048 <= b.count else { bad += 1; continue }

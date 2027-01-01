@@ -1,0 +1,100 @@
+import Foundation
+import ModelIO
+import simd
+
+/// `--import`: writes models out as OBJ, puts them back in, and looks whether the same thing comes out. Nothing in the game changes.
+enum ImportCheck {
+    /// True when nothing in the file crosses the border of a page.
+    static func paged(_ d: Data) -> Bool {
+        guard let r = Resource(d) else { return false }; let f = Blob(Data(d.prefix(12))).int(8)
+        func borders(_ n: Int, _ s: Int) -> [Int] { var o = [0]; for (k, c) in [(16, n >> 4), (8, n >> 3 & 1), (4, n >> 2 & 1), (2, n >> 1 & 1), (1, n & 1)] { for _ in 0..<c { o.append(o.last! + k * 256 << s) } }; return o }
+        let a = borders(f & 0x7FF, f >> 11 & 15), b = borders(f >> 15 & 0x7FF, f >> 26 & 15); func ok(_ o: Int, _ n: Int, _ l: [Int]) -> Bool { !l.contains { $0 > o && $0 < o + n } && o + n <= l.last! }
+        func shelf(_ o: Int) -> Bool { Models.textures(r, at: o).values.allSatisfy { ok($0.at, $0.data.count, b) } }
+        if r.type == 8 { return shelf(0) }
+        for d in r.type == 111 ? r.dictionary.map(\.1) : [r.type == 112 ? r.ptr(0xB4)! : 0] { for l in 0..<4 { guard let l = r.ptr(d + 0x40 + 4 * l) else { continue }
+            for m in r.list(l) { guard ok(m, 0x1C, a) else { return false }; for g in r.list(m + 4) { guard ok(g, 0x4C, a), let v = r.ptr(g + 0xC), let i = r.ptr(g + 0x1C), let vd = r.phys(v + 8), let id = r.phys(i + 8), ok(v, 0x1C, a), ok(i, 12, a), ok(vd, r.v.short(v + 4) * r.v.int(v + 12), b), ok(id, 2 * r.v.int(i + 4), b) else { return false } } } }
+            if let s = r.ptr(d + 8), let t = r.ptr(s + 4), !shelf(t) { return false } }
+        return true
+    }
+    /// Whether every animation has its own bone records, and they lead to its own tracks.
+    static func tracked(_ d: Data) -> Bool {
+        guard let r = Resource(d) else { return false }; var seen = Set<Int>()
+        return r.dictionary.allSatisfy { _, o in guard let t = r.ptr(o + 32), seen.insert(t).inserted else { return false }; let l = r.list(o + 32), blocks = r.list(o + 20)
+            return !l.isEmpty && l.enumerated().allSatisfy { i, x in seen.insert(x).inserted && r.list(x + 8) == blocks.compactMap { b in r.list(b)[safe: i] } } }
+    }
+    /// Whether every material's own links lead somewhere in the file. The game stops at one that doesn't.
+    static func linked(_ d: Data, _ at: Int) -> Bool {
+        guard let r = Resource(d), let g = r.ptr(at + 8) else { return false }; let all = r.list(g + 8)
+        return !all.isEmpty && all.allSatisfy { s in (0..<23).allSatisfy { k in ![1, 5, 9, 13, 17, 18, 19, 20].contains(k) || r.v.u32(s + 4 * k) == 0 || r.ptr(s + 4 * k) != nil } }
+    }
+    static func run() {
+        guard let root = GameLibrary.guesses().compactMap(GameLibrary.locate).first, let lib = try? GameLibrary(root: root) else { print("no game"); return }
+        var bad = 0; func say(_ ok: Bool, _ s: String) { print(ok ? "ok  " : "BAD ", s); if !ok { bad += 1 } }
+        let a = Assets(lib), x = GameIndex(lib), fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("maciv-import-\(UUID().uuidString)"); try? fm.createDirectory(at: tmp, withIntermediateDirectories: true); defer { try? fm.removeItem(at: tmp) }
+        let like = x.items.first { $0.file == "w_ak47.wtd" }!.load(); say(paged(like), "page borders understood")
+        let world = x.items.filter { $0.ext == "wdr" && $0.archive.contains("maps/") && $0.size > 40000 }
+        var picks = ["w_ak47.wdr", "infernus.wft", "maverick.wft", "uppr_000_u.wdr", "m_y_cop.wdd", "nj04traflite.wft"].compactMap { n in x.items.first { $0.file == n } }; if !world.isEmpty { picks += [world[world.count / 3], world[world.count / 2]] }; if let w = x.items.first(where: { $0.ext == "wdd" && $0.archive.contains("ped") && $0.file != "m_y_cop.wdd" }) { picks.append(w) }
+        for i in picks { do {
+            guard let b = a.bundle(i), let part = b.parts.first(where: { !$0.meshes.isEmpty }) else { say(false, "\(i.file) can't be read"); continue }; let dir = tmp.appendingPathComponent(i.stem); try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Exporter.obj(b, parts: [part.id], name: "m", to: dir, lib); let s = try Shape.read(dir.appendingPathComponent("m.obj")), was = i.load(), n = try ModelMaker.replace(was, at: part.at, with: s, like: like), c = a.bundle(i, data: n.data)!, q = c.parts.first { $0.name == part.name }!
+            func corners(_ p: ModelBundle.Part, _ k: Skeleton?) -> [(SIMD3<Float>, SIMD3<Float>, SIMD2<Float>, String, String)] { p.meshes.flatMap { m in let t = m.skinned ? matrix_identity_float4x4 : k?.rest(m.bone) ?? matrix_identity_float4x4; return m.indices.map { let v = m.vertices[Int($0)], w = t * SIMD4<Float>(v.px, v.py, v.pz, 1), n = t * SIMD4<Float>(v.nx, v.ny, v.nz, 0); var l: [String] = []; for k in 0..<4 { let z = v.weights >> UInt32(8 * k) & 255; if z > 0 { l.append("\(v.bones[k]):\(z)") } }; return (SIMD3<Float>(w.x, w.y, w.z), SIMD3<Float>(n.x, n.y, n.z), SIMD2<Float>(v.u, v.v), l.sorted().joined(separator: " "), m.material.textures[Material.diffuse] ?? "") } } }
+            let o = corners(part, b.skeleton), e = corners(q, c.skeleton); guard o.count == e.count else { say(false, "\(i.file): \(o.count / 3) triangles became \(e.count / 3)"); continue }
+            var far: Float = 0, turned = 0, moved = 0, bones = 0, mats = 0; for (u, v) in zip(o, e) { if simd_distance(u.0, v.0) > max(far, 0.002), CommandLine.arguments.contains("-v") { print(u, v) }; far = max(far, simd_distance(u.0, v.0)); if simd_length(u.1) > 0.5, simd_dot(u.1, v.1) < 0.99 { turned += 1 }; if simd_distance(u.2, v.2) > 0.002 { moved += 1 }; if u.3 != v.3 { bones += 1 }; if u.4 != v.4 { mats += 1 } }
+            let r = Resource(n.data)!, d0 = r.type == 112 ? r.ptr(0xB4)! : part.at, lods = (0..<4).map { Models.meshes(r, d0, level: $0).reduce(0) { $0 + $1.indices.count / 3 } }, old = (0..<4).map { Models.meshes(Resource(was)!, d0, level: $0).reduce(0) { $0 + $1.indices.count / 3 } }
+            say(far < 0.002 && turned == 0 && moved == 0 && bones * 50 < o.count && mats == 0 && paged(n.data) && linked(n.data, part.at) && c.parts.count == b.parts.count, "\(i.file) from \(i.archive.split(separator: "/").last!): \(o.count / 3) triangles, off by \(far), \(turned) turned, \(moved) pictures moved, \(bones) corners on other bones, \(mats) other materials, far versions \(old) now \(lods), \(was.count) now \(n.data.count) bytes")
+        } catch { say(false, "\(i.file): \(error.localizedDescription)") } }
+        // Something that was never in the game: a ball with a picture of its own, and one with only a colour.
+        do {
+            var o = "mtllib ball.mtl\no ball\nusemtl Red Paint\n", n = 0; for i in 0...40 { for k in 0...60 { let a = Double(i) / 40 * .pi, b = Double(k) / 60 * 2 * .pi; o += "v \(sin(a) * cos(b)) \(cos(a)) \(sin(a) * sin(b))\nvt \(Double(k) / 60) \(Double(i) / 40)\n"; n += 1 } }
+            for i in 0..<40 { if i == 20 { o += "usemtl Picture\n" }; for k in 0..<60 { let p = i * 61 + k + 1; o += "f \(p)/\(p) \(p + 1)/\(p + 1) \(p + 62)/\(p + 62) \(p + 61)/\(p + 61)\n" } }
+            try o.write(to: tmp.appendingPathComponent("ball.obj"), atomically: true, encoding: .utf8); try "newmtl Red Paint\nKd 0.9 0.1 0.1\nnewmtl Picture\nmap_Kd my picture.png\n".write(to: tmp.appendingPathComponent("ball.mtl"), atomically: true, encoding: .utf8); let c = CGContext(data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; c.setFillColor(CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 150, height: 200)); c.makeImage()!.write(tmp.appendingPathComponent("my picture.png"))
+            let s = try Shape.read(tmp.appendingPathComponent("ball.obj")); say(s.triangles == 4800 && s.groups.count == 2 && simd_dot(s.groups[0].corners[1000].n, s.groups[0].corners[1000].p) > 0.95 || simd_dot(s.groups[0].corners[1000].n, s.groups[0].corners[1000].p) < -0.95, "a ball: \(s.triangles) triangles, smooth directions made")
+            for i in picks.prefix(4) { let r = try ModelMaker.replace(i.load(), with: s, like: like), b = a.bundle(i, data: r.data)!, t = b.parts[0].meshes.map { m in m.material.textures[Material.diffuse].flatMap { b.texture($0, b.parts[0].own) } }; say(b.parts[0].meshes.count == 2 && t.allSatisfy { $0 != nil } && Set(t.map { $0!.name }) == ["red_paint", "my_picture"] && t.contains { $0!.width == 256 && $0!.format == 0x35545844 } && paged(r.data) && linked(r.data, b.parts[0].at), "\(i.file) is a ball now, with \(b.parts[0].own.count) textures inside: \(r.notes)") }
+            let m = MDLAsset(url: tmp.appendingPathComponent("ball.obj")); if MDLAsset.canExportFileExtension("usdc") { try m.export(to: tmp.appendingPathComponent("ball.usdc")); let u = try Shape.read(tmp.appendingPathComponent("ball.usdc")), (l, h) = u.bounds; say(u.triangles == 4800 && simd_length(h - [1, 1, 1]) < 0.02 && simd_length(l + [1, 1, 1]) < 0.02, "the same ball as USD: \(u.triangles) triangles, \(l) to \(h)") }
+            let e = try TextureShelf.changed(like, add: [TextureShelf.read(tmp.appendingPathComponent("my picture.png"))], without: ["icon"]), t = Models.textures(Resource(e)!), t0 = Models.textures(Resource(like)!); say(t.count == t0.count && t.values.contains { $0.name == "my picture" } && !t.values.contains { $0.name == "icon" } && t0.allSatisfy { $0.value.name == "icon" || t[$0.key]?.data == $0.value.data } && paged(e), "a texture added, one taken out, the others the same")
+        } catch { say(false, error.localizedDescription) }
+        sounds(x, tmp, say); moves(a, x, tmp, say); print(bad == 0 ? "all good" : "\(bad) problems")
+    }
+    private static func sounds(_ x: GameIndex, _ tmp: URL, _ say: (Bool, String) -> Void) {
+        do {
+            // A stereo sweep, saved as WAV and read back at another speed.
+            let r = 44100.0, n = 44100 * 7 + 123, l = (0..<n).map { i in Float(sin(2 * .pi * (200 + 400 * Double(i) / Double(n)) * Double(i) / r)) * 0.5 }, q = (0..<n).map { i in Float(sin(2 * .pi * 1000 * Double(i) / r)) * 0.3 }
+            let w = tmp.appendingPathComponent("a.wav"); try Sound(rate: r, left: l, right: q).wav.write(to: w); func like(_ a: ArraySlice<Float>, _ b: ArraySlice<Float>) -> Float { var e: Float = 0, p: Float = 0; for (u, v) in zip(a, b) { e += (u - v) * (u - v); p += u * u }; return 10 * log10(p / max(e, 1e-12)) }
+            var worst: Float = 99, ok = true, done: [String] = []
+            for f in ["id_01", "b_5", "justbegoodtome", "introm"] { guard let i = x.items.first(where: { $0.kind == .audio && $0.name == f }) else { continue }; let old = i.load(), b = Blob(old), h = b.int(0x24), rate = Double(b.short(0x30 + 16 * h + 24)), s = try SoundMaker.read(w, rate: rate), d = try SoundMaker.replace(track: old, name: i.name, with: s), u = tmp.appendingPathComponent(f + ".snd"); try d.write(to: u)
+                guard let e = try? FileEntry(archive: ReadFile(u), offset: 0, size: d.count), let t = SoundTrack(e, name: i.name) else { ok = false; print("      \(f) can't be read"); continue }; ok = ok && t.mismatches == 0 && t.frames == s.left.count && t.channels == h && abs(t.duration - 7.003) < 0.01 && d.count % 2048 == 0; let k = 4000..<t.frames - 4000; if h < 5 { worst = min(worst, like(s.left[k], t.left[k]), like(s.right[k], t.right[k])) } else { worst = min(worst, like(zip(s.left, s.right).map { ($0 + $1) * 0.707 }[k], t.left[k])) }; done.append("\(f) with \(h) channels") }
+            say(ok && worst > 24 && done.count == 4, "long sounds replaced: \(done), \(Int(worst)) dB above the noise")
+            worst = 99; ok = true; done = []; for f in ["downloadable_ringtones", "weapons", "vehicles_horns", "explosions"] { guard let i = x.items.first(where: { $0.kind == .audio && $0.name == f }) else { continue }; let old = i.load(); guard let b = SoundBank(old) else { continue }; let e = b.entries[b.entries.count / 2], s = try SoundMaker.read(w, rate: e.rate); guard let c = SoundBank(try SoundMaker.replace(old, e.id, with: s)) else { ok = false; continue }
+                ok = ok && c.entries.count == b.entries.count; for (u, v) in zip(b.entries, c.entries) { if u.id == e.id { let z = c.decode(v); ok = ok && z.mismatches == 0 && v.samples == s.left.count && v.rate == u.rate; let m = zip(s.left, s.right).map { ($0 + $1) / 2 }, k = 4000..<m.count - 4000; worst = min(worst, like(m[k], z.sound.left[k])) } else { ok = ok && u.hash == v.hash && b.decode(u).sound.left == c.decode(v).sound.left } }; done.append("\(f), \(b.entries.count) sounds") }
+            say(ok && worst > 24 && done.count >= 2, "one sound in a bank replaced, the others the same: \(done), \(Int(worst)) dB")
+            // A longer sound needs more room in memory, for a file with a room of its own and for one that shares.
+            let table = "<Slot>\r\n<Name>A</Name>\r\n<MaxHeaderSize value=\"2048\" />\r\n<LoadType content=\"ascii\">BANK</LoadType>\r\n<StaticBank content=\"ascii\">RESIDENT\\WEAPONS</StaticBank>\r\n<Size value=\"4096\" />\r\n</Slot>\r\n<Slot>\r\n<MaxHeaderSize value=\"2048\" />\r\n<LoadType content=\"ascii\">BANK</LoadType>\r\n<Size value=\"8192\" />\r\n</Slot>\r\n<Slot>\r\n<MaxHeaderSize value=\"2048\" />\r\n<LoadType content=\"ascii\">STREAM</LoadType>\r\n<Size value=\"8192\" />\r\n</Slot>\r\n"
+            func bank(_ head: Int, _ size: Int) -> Data { var d = Data(count: size); for (o, v) in [(0, 0x1C), (0x18, head)] { withUnsafeBytes(of: UInt32(v)) { d.replaceSubrange(o..<o + 4, with: $0) } }; return d }
+            let own = try SoundMaker.room(table, for: "weapons", was: bank(2048, 4096), now: bank(4096, 120_000)), shared = try SoundMaker.room(table, for: "horns", was: bank(2048, 6000), now: bank(2048, 9000)), fits = try SoundMaker.room(table, for: "weapons", was: bank(2048, 4096), now: bank(2048, 3000)), long = (try? SoundMaker.room(table, for: "weapons", was: bank(2048, 4096), now: bank(2048, 40 << 20))) != nil
+            say(own == table.replacingOccurrences(of: "\"4096\"", with: "\"120832\"").replacingOccurrences(of: "<Name>A</Name>\r\n<MaxHeaderSize value=\"2048\"", with: "<Name>A</Name>\r\n<MaxHeaderSize value=\"4096\"") && shared == table.replacingOccurrences(of: "BANK</LoadType>\r\n<Size value=\"8192\"", with: "BANK</LoadType>\r\n<Size value=\"10240\"") && fits == nil && !long, "the game's memory table makes room for longer sounds")
+            let old = x.items.first { $0.kind == .audio && $0.name == "id_03" }!; let s0 = SoundTrack(old.entry!, name: old.name)!, u = tmp.appendingPathComponent("b.snd"), d = try SoundMaker.replace(track: old.load(), name: old.name, with: Sound(rate: s0.rate, left: Array(s0.left.prefix(s0.frames)), right: Array(s0.right.prefix(s0.frames)))); try d.write(to: u); let t = SoundTrack(try FileEntry(archive: ReadFile(u), offset: 0, size: d.count), name: old.name)!
+            let e = like(s0.left[4096..<s0.frames - 4096], t.left[4096..<s0.frames - 4096]); say(d.count == old.size && e > 18, "a radio jingle packed again: \(old.size) and \(d.count) bytes, \(Int(e)) dB")
+        } catch { say(false, error.localizedDescription) }
+    }
+    private static func moves(_ a: Assets, _ x: GameIndex, _ tmp: URL, _ say: (Bool, String) -> Void) {
+        do {
+            guard let s = a.model("player", .iv).skeleton else { say(false, "no player"); return }; let like = x.items.first { $0.file == "gestures@car.wad" }!.load()
+            func apart(_ p: [simd_float4x4], _ q: [simd_float4x4]) -> Float { var m: Float = 0; for (i, b) in s.bones.enumerated() where b.name.hasPrefix("Char_") && !b.name.contains("oll") { m = max(m, simd_distance(p[i].columns.3, q[i].columns.3)) }; return m }
+            for n in ["move_player.wad", "gestures@car.wad", "amb@dance_maleidl_a.wad", "gun@ak47.wad"] { guard let i = x.items.first(where: { $0.file == n }) else { continue }; let d = i.load(), r = Resource(d)!, all = r.dictionary.map { ($0.0, $0.1, AnimClip(r, $0.1)) }
+                guard let c = all.filter({ $0.2.frames > 10 && $0.2.keys.filter { $0.track == Track.rotation }.count > 15 }).max(by: { $0.2.frames < $1.2.frames }) else { continue }
+                let m = Motion(c.2, s), u = tmp.appendingPathComponent("m.bvh"); try m.bvh.write(to: u, atomically: true, encoding: .utf8); let b = try Motion(bvh: u), e = try AnimMaker.put(d, clip: c.1, b, s), q = Resource(e)!, k = AnimClip(q, q.dictionary.first { $0.0 == c.0 }!.1); var far: Float = 0
+                for f in stride(from: 0, to: c.2.frames, by: 3) { far = max(far, apart(s.pose([c.2], Float(f)), s.pose([k], Float(f) / Float(c.2.frames - 1) * Float(k.frames - 1)))) }
+                let added = try AnimMaker.put(d, clip: c.1, b, s, name: "maciv_new"), z = Resource(added)!, same = q.dictionary.count == all.count && zip(all, q.dictionary).allSatisfy { a, b in a.0 == b.0 && (a.0 == c.0 || AnimClip(q, b.1).frames == a.2.frames) }
+                say(far < 0.02 && abs(k.duration - c.2.duration) < 0.05 && Set(k.keys) == Set(c.2.keys) && same && z.dictionary.count == all.count + 1 && z.dictionary.map(\.0) == z.dictionary.map(\.0).sorted() && AnimClip(z, z.dictionary.first { $0.0 == joaat("maciv_new") }!.1).name == "maciv_new" && ImportCheck.pages(e) && tracked(d) && tracked(e) && tracked(added), "\(n): \(c.2.name), \(c.2.frames) frames, out as BVH and in again, off by \(Int(far * 1000)) mm at most") }
+            // A body from another program: other names, arms straight out, in centimetres, waving its right arm up.
+            let o = "HIERARCHY\nROOT mixamorig:Hips\n{\nOFFSET 0 100 0\nCHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation\nJOINT mixamorig:Spine\n{\nOFFSET 0 10 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nJOINT mixamorig:RightArm\n{\nOFFSET -20 35 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nJOINT mixamorig:RightForeArm\n{\nOFFSET -28 0 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nJOINT mixamorig:RightHand\n{\nOFFSET -26 0 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nEnd Site\n{\nOFFSET -8 0 0\n}\n}\n}\n}\nJOINT mixamorig:LeftArm\n{\nOFFSET 20 35 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nJOINT mixamorig:LeftForeArm\n{\nOFFSET 28 0 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nEnd Site\n{\nOFFSET 26 0 0\n}\n}\n}\n}\n}\nMOTION\nFrames: 2\nFrame Time: 0.5\n"
+            func frame(_ z: Int) -> String { (["0", "100", "0"] + [String](repeating: "0", count: 6) + ["\(z)"] + [String](repeating: "0", count: 14)).joined(separator: " ") + "\n" }; let u = tmp.appendingPathComponent("w.bvh"); try (o + frame(0) + frame(-90)).write(to: u, atomically: true, encoding: .utf8)
+            let m = try Motion(bvh: u), r = Resource(like)!, e = try AnimMaker.put(like, clip: r.dictionary[0].1, m, s), q = Resource(e)!, c = AnimClip(q, q.dictionary[0].1), p0 = s.pose([c], 0), p1 = s.pose([c], Float(c.frames - 1)); func at(_ p: [simd_float4x4], _ n: String) -> SIMD3<Float> { let c = p[s.bones.firstIndex { $0.name == n }!].columns.3; return .init(c.x, c.y, c.z) }
+            let out = simd_normalize(at(p0, "Char_R_Hand") - at(p0, "Char_R_UpperArm")), up = simd_normalize(at(p1, "Char_R_Hand") - at(p1, "Char_R_UpperArm")), left = simd_normalize(at(p1, "Char_L_Forearm") - at(p1, "Char_L_UpperArm")); say(abs(out.z) < 0.15 && abs(up.z) > 0.95 && abs(left.z) < 0.15 && out.x * left.x < 0, "another program's body: arm out \(out), then \(up), the other stays \(left)")
+        } catch { say(false, error.localizedDescription) }
+    }
+    static func pages(_ d: Data) -> Bool {
+        guard let r = Resource(d) else { return false }; let f = Blob(Data(d.prefix(12))).int(8), n = f & 0x7FF, s = f >> 11 & 15; var b = [0]; for (k, c) in [(16, n >> 4), (8, n >> 3 & 1), (4, n >> 2 & 1), (2, n >> 1 & 1), (1, n & 1)] { for _ in 0..<c { b.append(b.last! + (k * 256) << s) } }
+        return r.dictionary.allSatisfy { _, o in ([o] + r.list(o + 20)).allSatisfy { o in let n = r.list(o).isEmpty ? 0x30 : r.v.int(o + 8); return !b.contains { $0 > o && $0 < o + min(n, 1 << 20) } } }
+    }
+}

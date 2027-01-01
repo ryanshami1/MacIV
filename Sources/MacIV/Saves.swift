@@ -59,7 +59,8 @@ struct SaveShelf: Sendable {
         func quiet() throws { if Workshop.running() { throw ViewerError("The game is running. Quit it first, then try again.") } }
         try quiet(); let d = try Data(contentsOf: s.url); guard Workshop.hash(d) == s.hash else { throw ViewerError("The game has saved in this slot in the meantime. Look at it again first.") }; let when = Self.date(s.url)
         let was = try SaveEditor(d, lib), new = try was.changed(c), now = try SaveEditor(new, lib), hash = Workshop.hash(new); guard hash != s.hash else { throw ViewerError("There is nothing to change.") }
-        let want = Set(was.missions.filter(\.passed).map(\.id)).union(c.story.flatMap { was.need($0) } ?? []); guard now.cash == c.cash ?? was.cash, Set(now.missions.filter(\.passed).map(\.id)) == want else { throw ViewerError("The changed save didn't come out right, so yours was left as it is.") }
+        let want = Set(was.missions.filter(\.passed).map(\.id)).union(c.story.flatMap { was.need($0) } ?? []).intersection(was.missions.map(\.id)); // a few are part of the story but not in the list
+         guard now.cash == c.cash ?? was.cash, Set(now.missions.filter(\.passed).map(\.id)) == want else { throw ViewerError("The changed save didn't come out right, so yours was left as it is.") }
         if !copies([:]).contains(where: { $0.note.hash == s.hash }) { try keep(s.url, "before changing " + (s.title.isEmpty ? "slot \(Self.number(s.file) ?? 0)" : s.title.lowercased())) }
         try quiet(); try new.write(to: s.url, options: .atomic); guard let back = try? Data(contentsOf: s.url), Workshop.hash(back) == hash else { try d.write(to: s.url, options: .atomic); try? FileManager.default.setAttributes([.modificationDate: when], ofItemAtPath: s.url.path); throw ViewerError("The save couldn't be written properly, so the old one was put back.") }
     }

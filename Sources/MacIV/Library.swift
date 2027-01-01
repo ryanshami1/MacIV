@@ -150,6 +150,11 @@ final class GameLibrary: @unchecked Sendable {
     }
 
     /// A line of the game's own text by its label.
+    /// Cars, people and weapons by the number scripts use for them.
+    private(set) lazy var modelNames: [UInt32: String] = {
+        var o: [UInt32: String] = [:]; for e in Episode.allCases { for a in ["pc/models/cdimages/vehicles.img", "pc/models/cdimages/componentpeds.img", "pc/models/cdimages/pedprops.img", "pc/models/cdimages/weapons.img"] { for k in archive(e.rawValue + a).keys { let n = (k as NSString).deletingPathExtension; o[joaat(n)] = n } } }; return o
+    }()
+    func modelName(_ h: UInt32, _ e: Episode) -> String? { modelNames[h] }
     func words(_ label: String, _ e: Episode = .iv) -> String? { let h = joaat(label); return text[e]?.find(h) ?? text[.iv]?.find(h) }
 
     // MARK: animation

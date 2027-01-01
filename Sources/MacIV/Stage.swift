@@ -11,8 +11,8 @@ final class Stage: @unchecked Sendable {
     private(set) var missing: [String] = []
     var duration: Double { cut.file.duration }
 
-    init(_ c: Cutscene, _ a: Assets, surroundings: Bool = true, progress: ((String) -> Void)? = nil) {
-        cut = c; assets = a
+    init(_ c: Cutscene, _ a: Assets, surroundings: Bool = true, parts who: Parts = [:], progress: ((String) -> Void)? = nil) {
+        cut = c; assets = a; parts = who
         progress?("animation"); let n = c.file.sections.count; var k = [[String: AnimClip]](repeating: [:], count: n); let l = NSLock()
         DispatchQueue.concurrentPerform(iterations: n) { i in let x = a.lib.clips(c, section: i); l.lock(); k[i] = x; l.unlock() }
         clips = k
@@ -23,6 +23,7 @@ final class Stage: @unchecked Sendable {
             let g = a.model(list[i].0.model, c.episode, variation: list[i].1.variations[list[i].0.id] ?? [], paint: list[i].1.vehicleColors[list[i].0.id] ?? [], worn: list[i].1.pedProps[list[i].0.id] ?? [])
             if g.meshes.isEmpty { l.lock(); missing.append(list[i].0.model); l.unlock() }
         } }
+        for x in Set(who.values) { _ = a.model(x.model, x.episode) }
         let root = a.lib.root; cycle = TimeCycle(root.appendingPathComponent(c.episode.rawValue + "pc/data/timecyc.dat")) ?? TimeCycle(root.appendingPathComponent("pc/data/timecyc.dat"))
         let wet = Water.read(root.appendingPathComponent("common/data/water.dat")); if !wet.isEmpty { sea = Renderer.shared.device.makeBuffer(bytes: wet, length: wet.count * 16) }
         if surroundings { progress?("surroundings"); show(surround()) }
@@ -69,18 +70,57 @@ final class Stage: @unchecked Sendable {
         let e = o * SIMD4<Float>(p, 1); return ViewCamera(eye: .init(e.x, e.y, e.z), rotation: simd_quatf(o) * q, fov: c.vector(f, Track.fov)?.x ?? 45)
     }
 
+    /// Who plays someone else's part. May only change where the scene is drawn.
+    var parts: Parts { didSet { fits = [:] } }
+    private var fits: [String: FaceFit?] = [:]
+    /// Whoever plays a part, and whose it is if that is someone else.
+    private func body(_ m: CutModel, _ s: CutSection) -> (GPUModel, Skeleton?) {
+        let g = assets.model(m.model, cut.episode, variation: s.variations[m.id] ?? [], paint: s.vehicleColors[m.id] ?? [], worn: s.pedProps[m.id] ?? [])
+        guard let a = parts[m.model.lowercased()] else { return (g, nil) }; let o = assets.model(a.model, a.episode); return o.meshes.isEmpty || o.skeleton == nil ? (g, nil) : (o, g.skeleton)
+    }
+    private func posed(_ s: Skeleton, _ usual: Skeleton?, _ clips: [AnimClip], _ face: AnimClip?, _ f: Float) -> [simd_float4x4] {
+        guard let u = usual else { return s.pose(clips, f) }; var g = s.pose(inPlaceOf: u, clips, f); guard let face else { return g }
+        let k = "\(ObjectIdentifier(s)) \(ObjectIdentifier(u)) \(ObjectIdentifier(face))"; let fit = fits[k] ?? { let x = FaceFit(face, from: u, to: s); fits[k] = .some(x); return x }(); fit?.apply(&g); return g
+    }
+
     func actors(_ t: Double) -> [SceneItem] {
         let (i, f0) = section(t), s = cut.file.sections[i]; guard i < clips.count else { return [] }
         let k = clips[i], f = frame(f0, k[s.camera.lowercased()]), o = origin(s)
         return s.models.compactMap { m in
             guard let c = k[m.anim.lowercased()] else { return nil }
-            let g = assets.model(m.model, cut.episode, variation: s.variations[m.id] ?? [], paint: s.vehicleColors[m.id] ?? [], worn: s.pedProps[m.id] ?? [])
+            let (g, usual) = body(m, s)
             var w = o; if let p = c.vector(f, Track.moverPosition) { w = w * trs(p, c.rotation(f, Track.moverRotation) ?? noRotation) }
             guard let sk = g.skeleton else { return SceneItem(model: g, world: w * trs(c.vector(f, Track.position) ?? .zero, c.rotation(f, Track.rotation) ?? noRotation), pose: nil) }
             var all = [c]; if let n = m.faceAnim, let x = k[n.lowercased()] { all.append(x) }
             let gone = Set((s.removedBones[m.id] ?? []).compactMap { id in sk.bones.firstIndex { $0.id == id } })
-            return SceneItem(model: g, world: w, pose: sk.pose(all, f), hidden: gone)
+            return SceneItem(model: g, world: w, pose: posed(sk, usual, all, m.faceAnim.flatMap { k[$0.lowercased()] }, f), hidden: gone)
         }
+    }
+
+    private var runs: [Int: FxRun] = [:], ran = -1.0
+    private lazy var plan: [(CutEffect, Int)] = cut.file.sections.enumerated().flatMap { i, s in s.effects.map { ($0, i) } }
+    private let rain = Rain(); private var ground: Ground?, groundOf = -1, digging = false
+    /// Smoke, blood, flashes and rain at a moment. Jumping to another moment works out how far each effect has got by then.
+    func effects(_ t: Double, _ eye: SIMD3<Float>, weather: Weather? = nil) -> FxCloud? {
+        let l = assets.effects, dt = t - ran, jumped = dt < 0 || dt > 0.5; ran = t; if jumped { runs = [:] }; let (now, f0) = section(t), s = cut.file.sections[now], k = clips.indices.contains(now) ? clips[now] : [:], f = frame(f0, k[s.camera.lowercased()])
+        for (i, (e, sec)) in plan.enumerated() {
+            guard e.start <= t, t < max(e.start, e.end) + 12 else { runs[i] = nil; continue }; let old = runs[i]; guard let r = old ?? l.find(e.name, cut.episode).map({ FxRun($0, l, at: matrix_identity_float4x4) }) else { continue }
+            if sec == now, let w = holder(e, s, k, f) { r.world = w } else if old == nil { continue }
+            r.on = !r.effect.loops || t <= max(e.end, e.start + 0.04); if old == nil { runs[i] = r; let gone = Float(t - e.start), late = Float(max(0, t - max(e.start + 0.04, e.end))); if r.effect.loops, late > 0 { r.on = true; r.step(min(gone - late, 6)); r.on = false; r.step(late) } else { r.step(min(gone, 8)) } } else { r.step(Float(dt)) }
+        }
+        var drops: [FxDot] = []; if let weather, Rain.amount(weather) > 0 { let p = placeOf.indices.contains(now) ? placeOf[now] : -1
+            if p != groundOf, !digging { digging = true; let b = batches(t); DispatchQueue.global(qos: .userInitiated).async { [weak self] in let g = Ground(b, around: eye); DispatchQueue.main.async { self?.ground = g; self?.groundOf = p; self?.digging = false } } }
+            if p == groundOf, let ground { drops = rain.dots(eye, time: t, weather, over: ground) } }
+        return FxCloud(Array(runs.values), from: eye, rain: drops)
+    }
+    /// Where an effect sits: on a bone of someone in the scene, or in the scene itself.
+    private func holder(_ e: CutEffect, _ s: CutSection, _ k: [String: AnimClip], _ f: Float) -> simd_float4x4? {
+        let own = trs(e.at, simd_quatf(angle: e.turn.z, axis: [0, 0, 1]) * simd_quatf(angle: e.turn.y, axis: [0, 1, 0]) * simd_quatf(angle: e.turn.x, axis: [1, 0, 0])), o = origin(s)
+        guard let m = s.models.first(where: { $0.id == e.model }), let c = k[m.anim.lowercased()] else { return e.model < 0 ? o * own : nil }
+        let (g, usual) = body(m, s); var w = o
+        if let p = c.vector(f, Track.moverPosition) { w = w * trs(p, c.rotation(f, Track.moverRotation) ?? noRotation) }
+        guard let sk = g.skeleton else { return w * trs(c.vector(f, Track.position) ?? .zero, c.rotation(f, Track.rotation) ?? noRotation) * own }
+        let b = sk.bones.firstIndex { $0.id == e.bone } ?? 0; return w * posed(sk, usual, [c], nil, f)[b] * own
     }
 
     /// Model names in the same order as `actors`.

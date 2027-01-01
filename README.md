@@ -6,7 +6,7 @@
 
 <p align="center"><b>The easy way to explore GTA IV on your Mac</b></p>
 
-<p align="center"><a href="https://ryanshami1.github.io/MacIV/">Website</a> · <a href="https://github.com/ryanshami1/MacIV/releases/latest">Download</a></p>
+<p align="center"><a href="https://ryanshami1.github.io/MacIV/">Website</a> · <a href="https://github.com/ryanshami1/MacIV/releases/latest">Download</a> · <a href="https://github.com/ryanshami1/WinIV">WinIV for Windows</a></p>
 
 A native macOS cutscene player, file browser and mod installer for Grand Theft Auto IV and its two episodes. It opens your own install and lets you
 
@@ -23,7 +23,11 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
 - **browse every archive** (IMG and RPF) and search all the files
 - **preview** models, textures, animations, sound banks, music and speech, text tables and data files
 - **install mods** from folders, `.zip`, `.rar`, `.7z` and OpenIV `.oiv` packages, with an undo for everything (see [Mod support](#mod-support))
-- **edit** the archives: replace, add and remove files, change textures, edit data files
+- **edit** the archives: replace, add and remove files, change textures, game text and data files
+- **put in your own things**: 3D models, sounds and animations, and paint right on a model (see [Making your own things](#making-your-own-things))
+- **change the city**: move buildings and objects, and set its traffic, people, weather and light
+- **read the game's scripts** and see its collision shapes
+- **make mods**: pack your changes into one `.oiv` file, and compare what any mod changes
 - **export** raw files, textures (PNG), models (OBJ), audio (WAV) and subtitles (SRT)
 
 ![The intro cutscene](docs/intro.webp)
@@ -41,7 +45,7 @@ A native macOS cutscene player, file browser and mod installer for Grand Theft A
 
 MacIV only reads the game until you turn on edit mode.
 
-**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Cars, wardrobe and radio](#cars-wardrobe-and-radio) · [Saves, phone and TV](#saves-phone-and-tv) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [Updates](#updates) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
+**Contents:** [Requirements](#requirements) · [Setting up](#setting-up) · [Keys](#keys-in-the-cutscene-player) · [Sandbox](#sandbox) · [Cars, wardrobe and radio](#cars-wardrobe-and-radio) · [Saves, phone and TV](#saves-phone-and-tv) · [Playing in the game](#playing-in-the-game) · [Mod support](#mod-support) · [Making your own things](#making-your-own-things) · [Updates](#updates) · [What doesn't work](#what-doesnt-work) · [Build it yourself](#build-it-yourself)
 
 ## Requirements
 
@@ -137,6 +141,8 @@ The Controls menu has the same things, plus restart, speed, subtitles, sound and
 The whole city, lit the way GTA IV lights it. At night the streets glow from its lamps and windows. Traffic follows the game's own road map and stops at its traffic lights, boats keep to the water, the subway and the cable cars run on their own lines and stop at the stations, and each neighbourhood has the people and cars the game gives it at that hour. The button with the walking figure turns them off.
 
 - **Add things:** pick a car, person or object on the right and click where it goes. Drag to move it.
+- **Helicopters and planes** cross the sky. Your own can fly by themselves or along *my path*: click the places they should fly over. A helicopter lands on the last one.
+- **Effects:** smoke, fire, explosions, sparks and the game's 550 others are in a list of their own.
 - **Cars** drive by themselves. To choose the way, pick *my path*, click points on the road and press *drive*. End near the start and the car goes round and round. *Parked* keeps it where it is.
 - **Motorbikes, boats and trains** are in the same list. A motorbike rides like a car, a boat goes where you put it on the water, and a train goes onto the nearest rails.
 - **People** can walk, run, dance, phone, text, smoke, lean and sit. *Moves* lists all of the game's other animations.
@@ -144,6 +150,10 @@ The whole city, lit the way GTA IV lights it. At night the streets glow from its
 - **Map:** the round map is the game's own. Click it for the whole city, then click a place to go there.
 - **Sound:** every car has its own engine and horn, people chat and their steps can be heard, and there are birds, rain, thunder and the sea. The speaker button turns it off.
 - **Garry's Mod:** choose *gmod* above the list to use playermodels, props and vehicles from your own Garry's Mod and its addons. The + button, or dropping files on the window, imports an addon (`.gma`), a folder or a model. The people move with GTA IV's animations.
+
+### Changing the city
+
+Choose *city* on the right, then *change the city*. Click a building or an object and drag it, turn it, copy it or take it away, or put in others, also your own 3D models. The game changes only when you press *put it in the game*, and that can be undone like any mod. The walls you bump into stay where a building was, and your own models can be walked through.
 
 ### Making a cutscene
 
@@ -165,10 +175,11 @@ Scenes save by themselves in `~/Library/Application Support/MacIV/Scenes`. Your 
 - **Cars:** pick a car and set its top speed, power, brakes, grip, weight, steering, springs, ride height and how much damage it takes, or use a ready-made tuning. *Test drive* puts you in it in the real game (cars of the main game only). *Use all tuned cars in Liberty Pro Max* makes them drive like that in your own game too.
 - **Track my car:** the last car you drove stays on the game's map while you walk. It is on in every game opened from MacIV; the second box adds it to Liberty Pro Max itself (the main story only).
 - **Weapons:** change the damage, range, firing speed, magazine, ammunition, reloading, accuracy and push of every weapon in the three games. *Back to normal* undoes it. *Try it in the game* and *use all changed weapons in Liberty Pro Max* work as they do for cars.
-
+- **City life:** sliders for traffic, parked cars, police, people on foot, light, haze, colours and how far you see, or a ready-made mix. The light changes in the picture right away; how full the streets get only shows in the game.
 - **Wardrobe:** dress Niko, Johnny or Luis in the clothes from the game. They wear them in the sandbox, in your own scenes and when you play the sandbox in the game.
 - **Radio:** choose a station from your own game and keep listening on every page. It pauses when a cutscene or the game starts. Hosts and jingles come between the songs, and so do the game's adverts and Weazel News, which can't be skipped. The news follows your own story, as far as your newest save. Vladivostok FM can also play the music it has in The Ballad of Gay Tony. Stations that are one long mix, such as The Beat 102.7 and Massive B, play without breaks.
-- **tw@:** sit down at an internet café. The desktop, the browser and all of the game's websites are laid out from your own game's files, in its own lettering, with its scripts, sounds and ringtone previews, and with the café's music. Click *WEB*, or click the address box and type an address. The emails and the news come from your newest save. Nothing you click changes the save, and nothing comes from the real internet.
+- **tw@:** sit down at an internet café. The desktop, the browser and all of the game's websites are laid out from your own game's files, in its own lettering, with its scripts, sounds and ringtone previews, and with the café's music. Click *WEB*, or click the address box and type an address. The Lost and Damned and The Ballad of Gay Tony have their own websites and emails; choose the story first. The emails and the news come from your newest save. Nothing you click changes the save, and nothing comes from the real internet.
+- **Your own website:** press *make a website* on the tw@ page. Put together headings, text, pictures and links, and see them in the game's own browser while you work. *Put it in the game* installs it as a mod, so you can type its address at any internet café. *Send it in* saves it as a zip file for the [tw@ website](https://ryanshami1.github.io/twat/), where it goes online once it has been approved.
 
 Your game's files stay as they are.
 
@@ -176,7 +187,7 @@ Your game's files stay as they are.
 
 - **Saves:** see each of your saved games with its date, progress, missions and money. Copy one, give the copy a name, and go back to it whenever you like. The save in that slot is copied first, so nothing gets lost. MacIV can also copy new saves by itself; it keeps the ten newest of those. Quit the game before you go back to a save.
 
-- **Change a save:** set your cash, open the islands, open the safehouses and mark missions as completed. Quit the game first; the save is copied before it is changed. If you open Alderney early, the game may close it again when the story opens Algonquin, until the story gets there.
+- **Change a save:** set your cash, open the islands, open the safehouses and mark missions as completed. Quit the game first; the save is copied before it is changed.
 
 - **Phone:** Niko's phone with the game's own menus, letters, pictures and key tones. It shows the text messages, people and settings that are in your save. Choose *everything in the game* for every text, ringtone, theme and photo. Song names from ZiT! are left out. Click its keys, or use the arrow keys, Return, Escape and the mouse wheel. What you change on it isn't written to your save.
 
@@ -206,9 +217,10 @@ There is also something in the sandbox that isn't in this list. Garry would know
 
 1. In the sandbox, choose *missions* and *new mission*.
 2. Press *choose the start* and click where the player begins.
-3. Add people and cars from their lists. Click a person to make them an enemy and give them a weapon.
-4. Add goals: go to a place, take someone out, get in a car, or drive it somewhere. Each has a line that the game shows the player.
-5. Press *play*. *Share* saves a small `.macivmission` file with no game files in it, which others can open with *open file*.
+3. Choose which of the three games it is played in.
+4. Add people, cars and objects from their lists. Click a person to make them an enemy, give them a weapon, or have the mission fail if they die.
+5. Add goals: go to a place, take out one person or every enemy, get in a car, drive it somewhere, wreck it, pick up an object, bring someone along, stay alive for a while, or lose the police. Each has a line that the game shows the player, and can have a time limit.
+6. Press *play*. *Share* saves a small `.macivmission` file with no game files in it, which others can open with *open file*.
 
 Time, weather, the player's weapon and the reward come along too. Missions save by themselves in `~/Library/Application Support/MacIV/Missions`.
 
@@ -249,10 +261,10 @@ To install a mod, use the button or drop it on the Mods page. MacIV works out wh
 | mod | |
 |---|---|
 | folder, `.zip`, `.rar`, `.7z` or single files | yes |
-| OpenIV package (`.oiv`) | yes, except steps that change single lines of a text or XML file |
+| OpenIV package (`.oiv`) | yes, also steps that change lines of a text or XML file |
 | models, textures, animations and sounds in the game's own format | yes |
 | files inside IMG archives | replace, add and remove |
-| files inside RPF archives | replace only |
+| files inside RPF archives | replace, add and remove |
 | plugins (`.asi`, `.dll`) | only into the game folder, for Windows. **They don't run in Liberty Pro Max.** |
 | mods for the Xbox 360 or PlayStation 3 version | no |
 
@@ -260,13 +272,25 @@ Installing and undoing are tested on a copy of the game. A test mod that repaint
 
 In the game folder you can also edit by hand:
 
-- **Replace** any file, and **add** or **remove** files in IMG archives, on the Files page.
+- **Replace**, **add** or **remove** files in IMG and RPF archives, on the Files page.
 - **Change textures** by picking a picture. It is resized and packed in the texture's own format.
 - **Edit data files** such as `handling.dat` as text.
+- **Change the game's words:** open a `.gxt` file, search for a line and write your own.
 
-Every change to the game folder is listed on the Mods page and can be undone. **Restore everything** puts the original files back. MacIV changes a copy of an archive, checks it, and only then swaps it in, so a failed change leaves the game as it was. The originals are kept in `~/Library/Application Support/MacIV/Backups`; don't delete that folder while mods are installed. On an APFS disk they take little extra space.
+Every change to the game folder is listed on the Mods page. Switch it off and on, move it up or down, compare it with the original, or undo it. **Restore everything** puts the original files back. MacIV changes a copy of an archive, checks it, and only then swaps it in, so a failed change leaves the game as it was. The originals are kept in `~/Library/Application Support/MacIV/Backups`; don't delete that folder while mods are installed. On an APFS disk they take little extra space.
 
 Some mods include plugins (`.asi`), which are Windows programs that run with the game. MacIV points them out. Only install the ones you trust.
+
+## Making your own things
+
+Open a file on the Files page, with edit mode on:
+
+- **3D models:** put a model (`.obj`, `.usdz`, `.usd`, `.stl`, `.ply` or `.abc`) from Blender or another program into one of the game's models. It keeps the bones and materials of the old one. You see it before it goes in.
+- **Paint:** press *paint* on a model and paint on it, or put pictures on it.
+- **Sounds:** replace a sound with a WAV, MP3, M4A or AIFF file.
+- **Animations:** replace a movement with a BVH file, or with one you posed in the sandbox.
+- **Scripts and collision:** mission scripts can be read as text, and the invisible shapes that people and cars bump into can be looked at. Neither can be changed.
+- **Make a mod:** on the Mods page, pack your changes into one `.oiv` file with a name, a picture and a description. It holds the files you changed, so share only what you are allowed to.
 
 ## Updates
 
@@ -297,6 +321,11 @@ Run these as `.build/release/MacIV <check>`. Folders must already exist.
 | `--cast` | lists characters and props with a texture missing |
 | `--exports <folder>` | exports a spread of files and checks that the game folder is refused |
 | `--mods <copy of the game> <folder>` | tries every kind of change on a copy, compares the results byte by byte, and refuses to touch the real install |
+| `--import` | turns models, pictures, sounds and movements into the game's formats and reads them back |
+| `--tools` | reads every script, text table and collision file, and writes the text tables again |
+| `--paint <folder>` | paints on cars, people and objects and looks at the result |
+| `--effects list <folder>` | plays every effect the game has |
+| `--flight <folder>` | flies every helicopter and plane over the city |
 | `--updates` | compares version numbers and asks GitHub once |
 | `--clip <folder>` | saves clips and photos, then opens the files to see what is in them |
 | `--web` | opens every page of the game's internet, runs their scripts and looks for each picture, link, email and sound |

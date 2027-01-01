@@ -127,12 +127,12 @@ final class Renderer: @unchecked Sendable {
     nonisolated(unsafe) static var drawAll = false   // checks only: also draw what's off camera
     static let shared = Renderer()
     let device = MTLCreateSystemDefaultDevice()!, queue: MTLCommandQueue
-    private let opaque: MTLRenderPipelineState, blend: MTLRenderPipelineState, depthOn: MTLDepthStencilState, depthRead: MTLDepthStencilState
+    private let opaque: MTLRenderPipelineState, blend: MTLRenderPipelineState, effects: MTLRenderPipelineState, depthOn: MTLDepthStencilState, depthRead: MTLDepthStencilState
     static let colorFormat = MTLPixelFormat.bgra8Unorm, samples = 4
 
     private init() {
         queue = device.makeCommandQueue()!
-        let lib = try! device.makeLibrary(source: shaderSource, options: nil)
+        let lib = try! device.makeLibrary(source: shaderSource + effectShaderSource, options: nil)
         let device = self.device
         func pipe(_ b: Bool) -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor(); d.vertexFunction = lib.makeFunction(name: "vmain"); d.fragmentFunction = lib.makeFunction(name: "fmain")
@@ -142,6 +142,8 @@ final class Renderer: @unchecked Sendable {
             return try! device.makeRenderPipelineState(descriptor: d)
         }
         opaque = pipe(false); blend = pipe(true)
+        do { let d = MTLRenderPipelineDescriptor(); d.vertexFunction = lib.makeFunction(name: "fxVertex"); d.fragmentFunction = lib.makeFunction(name: "fxFragment"); d.rasterSampleCount = Self.samples; d.depthAttachmentPixelFormat = .depth32Float
+            let c = d.colorAttachments[0]!; c.pixelFormat = Self.colorFormat; c.isBlendingEnabled = true; c.sourceRGBBlendFactor = .one; c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.sourceAlphaBlendFactor = .one; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha; effects = try! device.makeRenderPipelineState(descriptor: d) }
         func depth(_ w: Bool) -> MTLDepthStencilState { let d = MTLDepthStencilDescriptor(); d.depthCompareFunction = .greaterEqual; d.isDepthWriteEnabled = w; return device.makeDepthStencilState(descriptor: d)! }
         depthOn = depth(true); depthRead = depth(false)
     }
@@ -188,7 +190,7 @@ final class Renderer: @unchecked Sendable {
             if s.contains("emissive") { g.u.mode = 3; if k == 3 { g.blended = true } }
         }
         if s.contains("emissive") { g.u.spec.x = m.material.values[joaat("emissiveMultiplier")]?.x ?? 1; if s.contains("night") { g.u.pad = 1 } }
-        else if s.contains("vehicle_paint") || s.contains("chrome") { g.u.pad = 2 } else if s.contains("glass") { g.u.pad = 3 }
+        else if s.contains("vehicle_paint") || s.contains("chrome") { g.u.pad = 2 } else if s.contains("glass"), !g.textureName.lowercased().contains("blades") { g.u.pad = 3 } // a turning rotor is a blurred picture on what the game calls glass
         if s.contains("decal_dirt") { g.u.mode = 4; g.blended = true; let k = m.material.values[joaat("dirtDecalMask")] ?? .init(0.33, 0.33, 0.33, 0); g.u.spec = k }
         if s.contains("vehicle_paint"), let c = paint.first {
             let second = s.contains("paint2") || s.contains("paint3"); let k = second && paint.count > 1 ? paint[1] : c
@@ -197,7 +199,7 @@ final class Renderer: @unchecked Sendable {
         return g
     }
 
-    func draw(_ enc: MTLRenderCommandEncoder, frame: FrameU, lights: [LightU], items: [SceneItem], batches: [StaticBatch]) {
+    func draw(_ enc: MTLRenderCommandEncoder, frame: FrameU, lights: [LightU], items: [SceneItem], batches: [StaticBatch], fx: FxCloud? = nil) {
         var f = frame; let ls = Array(lights.prefix(24)); f.lightCount = Int32(ls.count)
         let head = 208, size = head + 24 * MemoryLayout<LightU>.stride
         let fb = device.makeBuffer(length: size, options: .storageModeShared)!
@@ -243,6 +245,7 @@ final class Renderer: @unchecked Sendable {
                 } }
             }
         }
+        if let fx { let a = frame.ambientTop, k = frame.keyColor; enc.setRenderPipelineState(effects); enc.setDepthStencilState(depthRead); fx.draw(enc, lit: simd_min(SIMD3(a.x, a.y, a.z) + SIMD3(k.x, k.y, k.z) * 0.4, .one) * 0.55, glow: 1, hdr: false) }
     }
 }
 extension Renderer {

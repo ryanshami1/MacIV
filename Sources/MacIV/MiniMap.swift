@@ -79,7 +79,7 @@ struct StageMarks: View {
                 flag(q.start, "start", .green); for (i, s) in q.steps.enumerated() { if let p = s.at { flag(p, "\(i + 1)", .yellow) } else if let t = stage.things.first(where: { $0.id == s.who }) { flag([t.x, t.y, t.z + (t.kind == .car ? 0 : 0.1)], "\(i + 1)", s.goal == .kill ? .red : .cyan) } } }
             guard !stage.reel.playing, stage.reel.exporting == nil, let t = stage.picked else { return }
             if let f = stage.film { let k = f.keys[t.id] ?? []; if k.count > 1, !stage.posing { line(stride(from: k[0].time, through: k[k.count - 1].time, by: max(0.1, f.length / 200)).map { f.state(t, $0).at }, .orange); for x in k { dot(x.place + [0, 0, 0.12], abs(x.time - stage.reel.time) < Film.close ? 13 : 9, .orange) } } }
-            else if t.kind == .car, t.drive == "path" { line(stage.crowd.path(t), .cyan); for r in t.route ?? [] where r.count == 3 { dot(.init(r[0], r[1], r[2] + 0.12), 10, .cyan) } }
+            else if t.kind == .car || Crowd.isJet(t.model), t.drive == "path" { line(stage.crowd.path(t), .cyan); for r in t.route ?? [] where r.count == 3 { dot(.init(r[0], r[1], r[2] + 0.12), 10, .cyan) } }
             for (j, p) in stage.dots() { dot(p, j.name == stage.joint?.name ? 14 : 10, j.name == stage.joint?.name ? .yellow : j.reach != nil ? .orange : .white) }
         } }.allowsHitTesting(false).accessibilityHidden(true)
     }

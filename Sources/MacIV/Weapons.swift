@@ -80,7 +80,7 @@ extension AppModel {
     func tryGuns() { guard let a = armory else { return }; let f = a.files(arms).filter { $0.key == WeaponTable.place(.iv) }; opening("your weapons", .iv) { try await Play.open(armed: f, $0) } }
     func installGuns() {
         guard let a = armory else { return }; let f = a.files(arms), n = arms.count
-        port("putting your weapons in the game") { m, l in if f.isEmpty { if let old = m.list().first(where: { $0.name == Armory.title }) { try m.remove(old) }; return "every weapon is as it used to be" }; try m.install(Armory.title, f.map { Write(archive: nil, name: $0.key, data: $0.value) }, l); return n == 1 ? "1 changed weapon is in Liberty Pro Max" : "\(n) changed weapons are in Liberty Pro Max" }
+        port("putting your weapons in the game") { m, l in if f.isEmpty { if let old = m.list().first(where: { $0.title == Armory.title }) { try m.remove(old) }; return "every weapon is as it used to be" }; try m.install(Armory.title, f.map { Write(archive: nil, name: $0.key, data: $0.value) }, l); return n == 1 ? "1 changed weapon is in Liberty Pro Max" : "\(n) changed weapons are in Liberty Pro Max" }
     }
 }
 
@@ -90,7 +90,7 @@ struct WeaponsView: View {
         if let a = model.armory { HStack(spacing: 0) {
             ScrollView { LazyVStack(spacing: 0) { ForEach(a.guns) { g in Row(title: g.title, detail: g.from + (model.arms[g.id] != nil ? "  changed" : ""), on: pick == g.id) { pick = g.id } } } }.frame(width: 300).padding(.leading, 28).padding(.bottom, 14)
             if let g = a.guns.first(where: { $0.id == pick }), let t = a.tables[g.episode] { GunPage(gun: g, table: t, modded: modded).id(g.id).arrive(50) } else { Text("pick a weapon").font(.light(26)).foregroundStyle(Metro.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
-        }.task(id: model.version) { modded = await Task.detached { PortMods().list().contains { $0.name == Armory.title } }.value }.onAppear { if pick == nil, let i = CommandLine.arguments.firstIndex(of: "--weapon"), i + 1 < CommandLine.arguments.count { pick = CommandLine.arguments[i + 1] } } }
+        }.task(id: model.version) { modded = await Task.detached { PortMods().list().contains { $0.title == Armory.title } }.value }.onAppear { if pick == nil, let i = CommandLine.arguments.firstIndex(of: "--weapon"), i + 1 < CommandLine.arguments.count { pick = CommandLine.arguments[i + 1] } } }
         else { Loading(text: "opening the gun shop").onAppear { model.readArmory() } }
     }
 }

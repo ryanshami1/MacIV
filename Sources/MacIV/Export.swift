@@ -39,8 +39,8 @@ enum Exporter {
             for i in stride(from: 0, to: m.indices.count - 2, by: 3) { let q = (0..<3).map { Int(m.indices[i + $0]) + base }; o += "f \(q[0])/\(q[0])/\(q[0]) \(q[1])/\(q[1])/\(q[1]) \(q[2])/\(q[2])/\(q[2])\n" }
             base += m.vertices.count
         }
-        for p in b.parts where parts?.contains(p.id) ?? true { for m in p.meshes { try add(m, m.skinned ? nil : b.skeleton.flatMap { m.bone < $0.bind.count ? $0.bind[m.bone] : nil }, p.own, safe(p.name)) } }
-        for h in b.hung { for k in h.bones { for m in h.meshes { try add(m, b.skeleton?.bind[k], [:], "wheel") } } }
+        for p in b.parts where parts?.contains(p.id) ?? true { for m in p.meshes { try add(m, m.skinned ? nil : b.skeleton?.rest(m.bone), p.own, safe(p.name)) } }
+        for h in b.hung { for k in h.bones { for m in h.meshes { try add(m, b.skeleton?.rest(k), [:], "wheel") } } }
         try o.write(to: dir.appendingPathComponent(safe(name) + ".obj"), atomically: true, encoding: .utf8)
         try mtl.write(to: dir.appendingPathComponent(safe(name) + ".mtl"), atomically: true, encoding: .utf8)
     }

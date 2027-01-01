@@ -36,6 +36,16 @@ import simd
     private static var tests: Bool { CommandLine.arguments.contains("--unsaved") }
     private static func kept<T>(_ k: String, _ usual: T) -> T { tests ? usual : UserDefaults.standard.object(forKey: k) as? T ?? usual }
     private func keep(_ k: String, _ v: Any) { if !Self.tests { UserDefaults.standard.set(v, forKey: k) } }
+    /// Who plays whom in this scene, which is kept for it.
+    @Published private(set) var parts: Parts = [:]
+    @Published private(set) var dressing = false
+    private static var allParts: [String: [String: String]] { kept("sceneParts", [String: [String: String]]()) }
+    static func kept(for id: String) -> Parts { (allParts[id] ?? [:]).compactMapValues { Actor($0) } }
+    /// Their bodies are read first, so that the scene doesn't stop for it.
+    func give(_ part: String?, to a: Actor?) {
+        guard saving == nil else { return }; if let part { parts[part] = a } else { parts = [:] }; var s = Self.allParts; s[cut.id] = parts.isEmpty ? nil : parts.mapValues(\.text); keep("sceneParts", s)
+        guard let stage else { return }; let p = parts, assets = stage.assets; dressing = true; Task { [weak self] in await Task.detached(priority: .userInitiated) { for x in Set(p.values) { _ = assets.model(x.model, x.episode) } }.value; guard let self, self.parts == p else { return }; stage.parts = p; self.dressing = false }
+    }
     let photo = PhotoMode()
     @Published var clip: Clip?
     @Published var saving: Double?
@@ -60,6 +70,7 @@ import simd
 
     init(_ c: Cutscene, _ assets: Assets, autoplay: Bool = true) {
         cut = c; lines = assets.lib.subtitles(c); let mine = Self.sky(c.id, in: Self.skies); (hour, weather) = mine ?? Self.usual; own = mine != nil
+        parts = Self.kept(for: c.id); let who = parts
         Task { [weak self] in
             let say: @Sendable (String) -> Void = { s in Task { @MainActor in if self?.status != nil { self?.status = "loading " + s } } }
             async let sound = Task.detached(priority: .userInitiated) { Sound.timeline(c) }.value
@@ -67,14 +78,14 @@ import simd
             // A phone gets everything over Wi-Fi the first time. The scene waits for the city as long as some of it keeps coming.
             let quit = self?.quit ?? .init(), lost: @Sendable (Int) -> Bool = { ReadFile.allMisses != $0 && ReadFile.reachable?() == true && !quit.now }
             let s = await Task.detached(priority: .userInitiated) { () -> Stage in
-                assets.turnPage(); var go = 0; while true { let before = ReadFile.allMisses, s = Stage(c, assets, surroundings: false, progress: say); go += 1; if go == 4 || !lost(before) { return s }; Thread.sleep(forTimeInterval: 3.2) } }.value
+                assets.turnPage(); var go = 0; while true { let before = ReadFile.allMisses, s = Stage(c, assets, surroundings: false, parts: who, progress: say); go += 1; if go == 4 || !lost(before) { return s }; Thread.sleep(forTimeInterval: 3.2) } }.value
             guard self?.closed == false else { return }; say("the city"); let part = OSAllocatedUnfairLock(initialState: (0, Date()))
             Task { var go = 0; while true { let before = ReadFile.allMisses
                 let f = await Task.detached(priority: .userInitiated) { s.surround { d in let p = Int(d * 100), new = part.withLock { x in if p == x.0 { return false }; x = (p, Date()); return true }; if new { say("the city, \(p)%") }; return !quit.now } }.value
                 if quit.now { return }; s.show(f); go += 1; if go == 4 || !lost(before) { break }; try? await Task.sleep(for: .seconds(3.2)) }; self?.whole = true }
             let x = await sound; while self?.whole == false, !quit.now, part.withLock({ -$0.1.timeIntervalSinceNow < 20 }) { try? await Task.sleep(for: .milliseconds(50)) }
             #else
-            let s = await Task.detached(priority: .userInitiated) { Stage(c, assets, progress: say) }.value, x = await sound
+            let s = await Task.detached(priority: .userInitiated) { Stage(c, assets, parts: who, progress: say) }.value, x = await sound
             #endif
             guard let self, !self.closed else { return }
             self.stage = s; self.sound = x; self.audio.load(x); let l = assets.lib; self.photo.name = { [weak self] in (self?.cut.name ?? "cutscene") + " photo" }; self.photo.guardFolder = { try Exporter.check($0, l) }
@@ -94,7 +105,7 @@ import simd
     /// Where the camera is at a moment: flown, or as the scene has it.
     func view(_ t: Double) -> ViewCamera? { free ? camera.view : stage?.camera(t) }
     func frame(_ t: Double, _ cam: ViewCamera, aspect: Float) -> SceneFrame {
-        guard let stage else { return SceneFrame(frame: FrameU()) }; return SceneFrame(frame: stage.frameUniforms(cam, aspect: aspect), lights: stage.lights(t), items: stage.actors(t), batches: stage.batches(t), city: effects ? stage.city(t, cam, hour: hour, weather: weather) : nil)
+        guard let stage else { return SceneFrame(frame: FrameU()) }; return SceneFrame(frame: stage.frameUniforms(cam, aspect: aspect), lights: stage.lights(t), items: stage.actors(t), batches: stage.batches(t), city: effects ? stage.city(t, cam, hour: hour, weather: weather) : nil, fx: stage.effects(t, cam.eye, weather: effects ? weather : nil))
     }
     func openPhoto() { guard let c = view(time), status == nil else { return }; pause(); clip = nil; free = true; photo.left = { [weak self] in self?.camera.fov = $0 }; photo.open(c.fov) }
     private func subtitle() {
@@ -172,7 +183,10 @@ import simd
         if let pose { let now = Self.spot(pose[hip]); world.columns.3 = .init(home - simd_select(middle, now, SIMD3<Int32>(travels.x ? -1 : 0, travels.y ? -1 : 0, travels.z ? -1 : 0)), 1) }
         return SceneFrame(frame: f, items: [SceneItem(model: model, world: world, pose: pose)])
     }
-    func drag(_ dx: Float, _ dy: Float, pan: Bool) { orbit.drag(dx, dy, pan: pan) }
-    func scroll(_ d: Float) { orbit.zoom(d) }
+    /// Another view that turns along with this one.
+    weak var twin: ModelStage?
+    func follow(_ s: ModelStage) { orbit = s.orbit }
+    func drag(_ dx: Float, _ dy: Float, pan: Bool) { orbit.drag(dx, dy, pan: pan); twin?.follow(self) }
+    func scroll(_ d: Float) { orbit.zoom(d); twin?.follow(self) }
     func key(_ k: UInt16, down: Bool, shift: Bool) -> Bool { if k == 49, clip != nil { if down { playing.toggle() }; return true }; return false }
 }

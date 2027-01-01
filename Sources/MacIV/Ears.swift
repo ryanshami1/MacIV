@@ -92,6 +92,12 @@ import simd
         if stage.alive { for c in stage.crowd.cars + stage.crowd.boats { l.append(Ride(id: c.uid, model: c.look.isGmod ? "" : c.look.model, at: c.at, on: true, waited: c.waited)) } }
         for t in stage.things where t.kind == .car { if let c = stage.crowd.sent[t.id] { spots[t.id] = c.at; l.append(Ride(id: t.id, model: t.isGmod ? "" : t.model, at: c.at, on: !c.done, waited: c.waited)) }
             else if let f = stage.film { let k = f.keys[t.id] ?? [], q = f.state(t, stage.reel.time); spots[t.id] = q.at; l.append(Ride(id: t.id, model: t.isGmod ? "" : t.model, at: q.at, on: playing && k.count > 1 && k.contains { simd_distance($0.place, k[0].place) > 1 }, waited: 0)) } else { spots[t.id] = t.at } }
+        // Helicopters sound as the game has them: the rotor, the tail and the engine. Jets have no sound of their own, so theirs is the engine alone, deep and far.
+        let flying = l.filter { r in stage.crowd.kind(r.model) == .heli }; l.removeAll { r in stage.crowd.kind(r.model) == .heli }
+        for (id, at, jet) in flying.filter(\.on).map({ ($0.id, $0.at, false) }) + (stage.alive ? stage.crowd.air.map { ($0.uid, $0.at, $0.kind == .plane) } : []) + stage.crowd.sent.filter({ $0.value.kind == .plane && !$0.value.done }).map({ ($0.key, $0.value.at, true) }) {
+            let d = simd_distance(at, eye); guard d < (jet ? 900 : 420) else { continue }; let k = id.uuidString
+            if jet { hold(k + "j", s.effect("HELI_EXHAUST"), aim(0.8 * Self.city, at, near: 90, reach: 900, speed: 0.55)); continue }
+            hold(k + "r", s.effect("HELI_ROTOR"), aim(0.8 * Self.city, at, near: 26, reach: 420)); if d < 150 { hold(k + "e", s.effect("HELI_EXHAUST"), aim(0.35 * Self.city, at, near: 14, reach: 150)); hold(k + "q", s.effect("HELI_REAR_ROTOR"), aim(0.3 * Self.city, at, near: 14, reach: 150)) } }
         let near = l.map { (simd_distance($0.at, eye), $0) }.filter { $0.0 < 95 }.sorted { $0.0 < $1.0 }.prefix(9), wet = stage.weather == .rain || stage.weather == .lightning
         for (d, r) in near {
             var m = motors[r.id] ?? Motor(at: r.at); let moved = simd_distance(m.at, r.at), v = moved > 6 ? m.speed : min(60, moved / dt); m.speed += (v - m.speed) * min(1, dt * 8); let away = d > 1 ? (simd_distance(r.at, eye) - simd_distance(m.at, eye)) / dt : 0; m.at = r.at; m.seen = tick

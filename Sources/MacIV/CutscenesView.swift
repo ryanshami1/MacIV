@@ -85,9 +85,10 @@ private struct PlayerShell: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var player: CutscenePlayer
     @ObservedObject var photo: PhotoMode
-    @State private var light = false
+    @State private var light = false; @State private var casting = false
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 0) { if casting, !photo.on, player.status == nil { CastPanel(player: player) { casting = false } }
             ZStack(alignment: .bottom) {
                 Color.black
                 if let s = player.status { VStack { if s.hasPrefix("loading") { Loading(text: s) } else { Text(s).font(.light(22)).foregroundStyle(.white).padding(40) } }.frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -97,7 +98,7 @@ private struct PlayerShell: View {
                     if player.free { Text("drag to look   W A S D to move   Q E down and up   shift faster   scroll sets speed").font(.plain(12)).foregroundStyle(.white).padding(8).background(Color.black.opacity(0.65)).frame(maxHeight: .infinity, alignment: .top).padding(.top, 34).allowsHitTesting(false) }
                     HStack(spacing: 14) { Round(icon: "arrow.left", help: "back") { model.stop() }; Text(player.cut.name).font(.light(26)).shadow(color: .black, radius: 3) }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.leading, 24).padding(.top, 38)
                 }
-            }.clipped()
+            }.clipped() }
             if !photo.on {
                 if let c = player.clip { ClipBar(player: player, clip: c) }
                 HStack(spacing: 14) {
@@ -110,12 +111,41 @@ private struct PlayerShell: View {
                     Pivot(items: [(false, "scene camera"), (true, "free camera")], pick: $player.free)
                     Round(icon: "scissors", on: player.clip != nil, help: "save a clip as a video") { if player.clip == nil { player.openClip() } else { player.clip = nil } }
                     Round(icon: "camera", help: "photo mode (P)") { player.openPhoto() }
+                    Round(icon: "person.2", on: casting || !player.parts.isEmpty, help: "who plays whom") { casting.toggle() }
                     Round(icon: "sun.max", on: player.effects, help: "light and weather") { light.toggle() }.popover(isPresented: $light, arrowEdge: .top) { LightPanel(player: player) }
                     Round(icon: "captions.bubble", on: player.showText, help: "subtitles") { player.showText.toggle() }
                     Round(icon: player.silent || player.muted ? "speaker.slash" : "speaker.wave.2", on: !player.muted && !player.silent, help: player.silent ? "the game has no sound for this scene" : "sound") { player.muted.toggle() }
                 }.font(.plain(13)).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 66).background(Metro.panel).disabled(player.stage == nil || player.saving != nil || player.clip?.recording == true)
             }
         }
+    }
+}
+/// The people of the scene, and everyone who can play the chosen one.
+private struct CastPanel: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var player: CutscenePlayer; let done: () -> Void
+    @State private var part: String?; @State private var text = ""; @State private var all: [Candidate]?
+    private func name(_ a: Actor) -> String { a.model == "player" ? People.name("player", a.episode) : SandboxStage.person(a.model) }
+    private func name(_ m: String) -> String { name(Actor(m, player.cut.episode)) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let part {
+                Text("who plays \(name(part))?").font(.light(24)); Search(hint: "search", text: $text)
+                if let all { let q = text.lowercased(), l = q.isEmpty ? all : all.filter { $0.title.contains(q) || $0.detail.lowercased().contains(q) }
+                    ScrollView { LazyVStack(spacing: 0) {
+                        if q.isEmpty { Row(title: name(part), detail: "as usual", on: player.parts[part] == nil) { player.give(part, to: nil) } }
+                        ForEach(l) { c in Row(title: c.title, detail: c.detail + (c.talks ? "" : "   the face stays still"), on: player.parts[part] == c.who) { player.give(part, to: c.who) } }
+                    } }; if l.isEmpty { Text("Nobody has that name.").foregroundStyle(Metro.dim) }
+                } else { Loading(text: "reading the characters"); Spacer() }
+                HStack(spacing: 10) { Flat(title: "back") { self.part = nil; text = "" }; if player.dressing { Text("getting ready").foregroundStyle(Metro.dim) } }
+            } else {
+                Text("who plays whom").font(.light(24)); Text("Click someone to give their part to somebody else. It stays that way in this scene, in its photos and in its videos. The game isn't changed.").font(.plain(12)).foregroundStyle(Metro.dim).fixedSize(horizontal: false, vertical: true)
+                let l = Casting.people(player.cut, model.lib); if l.isEmpty { Text("There are no people in this scene.").foregroundStyle(Metro.dim) }
+                ScrollView { LazyVStack(spacing: 0) { ForEach(l, id: \.self) { p in Row(title: name(p), detail: player.parts[p].map { "played by " + name($0) } ?? "plays their own part", on: player.parts[p] != nil) { part = p } } } }
+                HStack(spacing: 8) { Flat(title: "done", action: done); if !player.parts.isEmpty { Flat(title: "everyone as usual", color: Metro.faint) { player.give(nil, to: nil) } } }
+            }
+        }.font(.plain(13)).foregroundStyle(.white).padding(.horizontal, 20).padding(.top, 40).padding(.bottom, 16).frame(width: 320).frame(maxHeight: .infinity, alignment: .topLeading).background(Metro.panel)
+            .task { let lib = model.lib!; all = await Task.detached(priority: .userInitiated) { Casting.all(lib) }.value }
     }
 }
 private struct LightPanel: View {

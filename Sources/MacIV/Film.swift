@@ -61,7 +61,7 @@ struct Film: Codable, Equatable, Identifiable {
         switch t.kind {
         case .person:
             out.at = a.place + (b.place - a.place) * u; if let y = yaw(i) { let from = yaw(i - 1) ?? a.turn; out.turn = Self.mix(from, y, Self.ease(s / 0.35)); if yaw(i + 1) == nil, left < 0.35 { out.turn = Self.mix(b.turn, out.turn, Self.ease(left / 0.35)) }; out.moving = true } else { out.turn = Self.mix(yaw(i - 1) != nil ? a.turn : a.turn, b.turn, e) }
-        case .object: out.at = Self.curve(time, k.map(\.time), k.map(\.place), i); out.turn = Self.mix(a.turn, b.turn, u); out.moving = a.at != b.at
+        case .object, .effect: out.at = Self.curve(time, k.map(\.time), k.map(\.place), i); out.turn = Self.mix(a.turn, b.turn, u); out.moving = a.at != b.at
         case .car:
             let times = k.map(\.time), v = k.map(\.place); out.at = Self.curve(time, times, v, i); guard yaw(i) != nil else { out.turn = Self.mix(a.turn, b.turn, e); return out }; out.moving = true
             let x = max(a.time, min(b.time - 0.12, time - 0.06)), d = Self.curve(x + 0.12, times, v, i) - Self.curve(x, times, v, i); var y = simd_length(d) > 1e-5 ? atan2(-d.x, d.y) : yaw(i)!
@@ -122,6 +122,14 @@ extension SandboxStage {
     func cue(_ go: (inout Film.Cue) -> Void) { guard let m = mark else { return }; filmEdit { f in if let i = f.cues?.firstIndex(where: { $0.id == m }) { go(&f.cues![i]) } } }
     func removeMark() { guard let m = mark else { return }; filmEdit { $0.remove(m) }; mark = nil }
 
+    /// What the chosen person does in the whole scene, or how they stand in the sandbox, as a movement that can go into the game's animations.
+    func movement() -> Motion? {
+        guard let t = picked, t.kind == .person, let g = model(t)?.0, let s = g.skeleton, s.borrowed == nil else { return nil }
+        guard let f = film else { guard let b = body else { return nil }; return Motion(s, [b.pose, b.pose]) }
+        let was = reel.time; defer { reel.time = was }; let a = f.state(t, 0); let start = trs(a.at, simd_quatf(angle: a.turn, axis: [0, 0, 1])).inverse; var l: [[simd_float4x4]] = []
+        for i in 0...Int(f.length * 30) { reel.time = Double(i) / 30; let x = acting(t, g, 0); guard let p = x.pose else { return nil }; let m = start * x.world; l.append(p.map { m * $0 }) }
+        return Motion(s, l)
+    }
     /// One of the scene's things as it looks at the moment shown.
     func acting(_ t: Thing, _ g: GPUModel, _ foot: Float) -> SceneItem {
         let f = film!, time = reel.time, s = f.state(t, time); var at = s.at
@@ -130,6 +138,8 @@ extension SandboxStage {
         guard t.kind == .person, let sk = g.skeleton else {
             if t.kind == .car { var c = Crowd.Car(look: t, at: at, yaw: s.turn, ways: []); c.spin = -s.now.gone / 0.34; let d = Crowd.heading(s.turn); if s.moving, let gr = ground, let a = gr.below(at + d * 1.4 + [0, 0, 1], 3), let b = gr.below(at - d * 1.4 + [0, 0, 1], 3), abs(a - b) < 1.6 { c.pitch = atan2(a - b, 2.8); c.at.z = (a + b) / 2 }
                 if s.moving { let n = f.state(t, min(f.length, time + 0.15)); var b = n.turn - s.turn; b -= (b / (2 * .pi)).rounded() * 2 * .pi; let gone = max(0.3, simd_distance(n.at, s.at)); c.steer = max(-0.55, min(0.55, atan(b / gone * 2.7))) }
+                // A helicopter's blades turn while it is off the ground.
+                if crowd.kind(t.model) == .heli { c.pitch = 0; c.at = at; c.stood = s.moving || (ground?.below(at + [0, 0, 0.5], 400)).map { at.z - $0 > 0.6 } ?? true ? 1 : 0; c.spin = c.stood * Float((Double(time) * 34).truncatingRemainder(dividingBy: 2 * .pi)); let r = Crowd.rotors(g, c); return SceneItem(model: g, world: Crowd.place(c, foot), pose: r.pose, hidden: r.hidden, chosen: t.id == chosen && !reel.playing && reel.exporting == nil) }
                 return SceneItem(model: g, world: Crowd.place(c, foot), pose: Crowd.wheels(g, spin: c.spin, steer: c.steer), chosen: t.id == chosen && !reel.playing && reel.exporting == nil) }
             return SceneItem(model: g, world: trs(at - [0, 0, foot], simd_quatf(angle: s.turn, axis: [0, 0, 1])), pose: nil, isWorld: t.kind == .object, chosen: t.id == chosen && !reel.playing && reel.exporting == nil) }
         let size = sk.borrowed?.scale ?? 1

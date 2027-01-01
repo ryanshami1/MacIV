@@ -38,6 +38,8 @@ final class Skeleton: @unchecked Sendable {
                    tie(15857, 1217, swing: 1, twist: 0.4), tie(15873, 1224, swing: 1, twist: 0.4),              // top of the arm
                    follow(14497, 1219, 0.6), follow(14753, 1232, 0.6), follow(14512, 420, 0.4), follow(14768, 425, 0.4)].compactMap { $0 }
     }
+    /// Where a bone rests, seen from the first one. Some guns keep that one metres away from the gun itself.
+    func rest(_ i: Int) -> simd_float4x4? { bind.indices.contains(i) ? inverseBind[0] * bind[i] : nil }
     private struct Helper { let bone: Int, limb: Int, end: Int?; let swing: Float, twist: Float; let rel: simd_float4x4 }
     private let helpers: [Helper]
     /// Splits a rotation into a swing and a twist about the bone's own (X) axis.
@@ -122,13 +124,15 @@ enum Models {
         guard let k = r.ptr(o + 16), let a = r.ptr(o + 24) else { return [:] }
         var out: [UInt32: TextureData] = [:]
         for i in 0..<r.v.short(o + 20) {
-            guard let t = r.ptr(a + 4 * i), let d = r.phys(t + 0x48) ?? r.phys(t + 0x40).flatMap({ $0 }) ?? texturePointer(r, t) else { continue }
-            let w = r.v.short(t + 0x1C), h = r.v.short(t + 0x1E), f = r.v.u32(t + 0x20), n = max(1, Int(r.v.u8(t + 0x27)))
-            guard w > 0, h > 0 else { continue }
-            var size = 0; for l in 0..<n { size += levelSize(f, w >> l, h >> l) }
-            out[r.v.u32(k + 4 * i)] = TextureData(name: textureName(r.str(t + 0x14)), width: w, height: h, format: f, levels: n, data: r.p.slice(d, size), at: d)
+            if let t = r.ptr(a + 4 * i), let x = texture(r, t) { out[r.v.u32(k + 4 * i)] = x }
         }
         return out
+    }
+    static func texture(_ r: Resource, _ t: Int) -> TextureData? {
+        guard let d = r.phys(t + 0x48) ?? r.phys(t + 0x40) ?? texturePointer(r, t) else { return nil }
+        let w = r.v.short(t + 0x1C), h = r.v.short(t + 0x1E), f = r.v.u32(t + 0x20), n = max(1, Int(r.v.u8(t + 0x27))); guard w > 0, h > 0 else { return nil }
+        var size = 0; for l in 0..<n { size += levelSize(f, w >> l, h >> l) }
+        return TextureData(name: textureName(r.str(t + 0x14)), width: w, height: h, format: f, levels: n, data: r.p.slice(d, size), at: d)
     }
     private static func texturePointer(_ r: Resource, _ t: Int) -> Int? { for o in stride(from: 0x40, to: 0x50, by: 4) { if let p = r.phys(t + o) { return p } }; return nil }
     static func blockBytes(_ f: UInt32) -> Int { f == 0x31545844 ? 8 : f == 0x33545844 || f == 0x35545844 ? 16 : 0 }

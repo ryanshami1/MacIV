@@ -1,11 +1,11 @@
 import SwiftUI
 
-enum Page: String { case start, cutscenes, missions, sandbox, cars, weapons, wardrobe, phone, tv, radio, tw, saves, files, mods, i4 }
+enum Page: String { case start, cutscenes, missions, sandbox, cars, weapons, life, wardrobe, phone, tv, radio, tw, saves, files, mods, i4 }
 
 @MainActor final class AppModel: ObservableObject {
     enum Phase { case idle, loading, ready, setup(Needs), failed(String) }
     @Published var phase = Phase.idle
-    @Published var page = Page.start { willSet { let o: [Page] = [.start, .cutscenes, .missions, .sandbox, .cars, .weapons, .wardrobe, .phone, .tv, .radio, .tw, .saves, .files, .mods, .i4]; back = (o.firstIndex(of: newValue) ?? 0) < (o.firstIndex(of: page) ?? 0) } }
+    @Published var page = Page.start { willSet { let o: [Page] = [.start, .cutscenes, .missions, .sandbox, .cars, .weapons, .life, .wardrobe, .phone, .tv, .radio, .tw, .saves, .files, .mods, .i4]; back = (o.firstIndex(of: newValue) ?? 0) < (o.firstIndex(of: page) ?? 0) } }
     /// Whether the last page change went back, so that the new page comes in from the left.
     private(set) var back = false
     @Published var player: CutscenePlayer?
@@ -34,6 +34,7 @@ enum Page: String { case start, cutscenes, missions, sandbox, cars, weapons, war
     /// Weapons and the changes to them.
     @Published var armory: Armory?
     @Published var arms: [String: Arming] = [:]
+    @Published var climate: Climate?; var climating: Task<Void, Never>?
     @Published var phone: PhoneBook?
     /// Television or the shows on stage, and whether the picture fills the window.
     @Published var onStage = CommandLine.arguments.contains("--stage")
@@ -46,6 +47,7 @@ enum Page: String { case start, cutscenes, missions, sandbox, cars, weapons, war
     @Published var editing = false
     @Published var busy = false
     @Published var plan: ModPlan?
+    @Published var comparison: Comparison?
     @Published var version = 0
     /// Whether mods go to Liberty Pro Max's own folder, or into the game's files.
     @Published var toPort = UserDefaults.standard.object(forKey: "modsToPort") as? Bool ?? true { didSet { if !CommandLine.arguments.contains("--unsaved") { UserDefaults.standard.set(toPort, forKey: "modsToPort") } } }
@@ -150,7 +152,7 @@ enum Page: String { case start, cutscenes, missions, sandbox, cars, weapons, war
     /// Opens the real game at a mission.
     func playInGame(_ m: Mission) { opening(m.title, m.episode) { try await Play.open(m, $0) } }
     func playInGame(_ c: Cutscene) { opening(c.name, c.episode) { try await Play.open(c, $0) } }
-    func playInGame(_ q: Quest) { opening(q.title, .iv) { try await Play.open(q, $0) } }
+    func playInGame(_ q: Quest) { opening(q.title, q.from) { try await Play.open(q, $0) } }
     func playInGame(sandbox q: Quest, _ e: Episode) { opening("the sandbox", e) { try await Play.open(sandbox: q, e, $0) } }
     func playGarry(_ q: Quest) { guard let a = assets else { return }; opening("garry's mode", .iv) { _ in try await Play.open(garry: q, a) } }
     func opening(_ what: String, _ e: Episode, _ go: @escaping @MainActor (GameLibrary) async throws -> Void) {
@@ -217,8 +219,8 @@ struct RootView: View {
             case .ready:
                 if let p = model.player { PlayerView(player: p).id(ObjectIdentifier(p)).arrive(90).transition(.opacity) } else if let s = model.sandbox { SandboxView(stage: s).id(ObjectIdentifier(s)).arrive(90).transition(.opacity) } else if model.tvBig { TVBig(tv: model.tv).transition(.opacity) } else {
                     VStack(alignment: .leading, spacing: 14) {
-                        Wide(pick: model.page, items: [(Page.start, "start"), (.cutscenes, "cutscenes"), (.missions, "missions"), (.sandbox, "sandbox"), (.cars, "cars"), (.weapons, "weapons"), (.wardrobe, "wardrobe"), (.phone, "phone"), (.tv, "tv"), (.radio, "radio"), (.tw, "tw@"), (.saves, "saves"), (.files, "files"), (.mods, "mods"), (.i4, "i4")], choose: Binding { model.page } set: { if $0 == .sandbox { model.enterSandbox() } else { model.page = $0 } }).padding(.top, 30).arrive(model.back ? -40 : 40)
-                        ZStack(alignment: .topLeading) { Group { switch model.page { case .start: StartView(); case .cutscenes: CutscenesView(); case .missions: MissionsView(); case .sandbox: Color.clear; case .cars: CarsView(); case .weapons: WeaponsView(); case .wardrobe: WardrobeView(); case .phone: PhoneView(desk: model.saves); case .tv: TVView(tv: model.tv); case .saves: SavesView(desk: model.saves); case .radio: RadioView(radio: model.radio).onAppear { model.radio.read(model.lib) }; case .tw: ComputerView(computer: model.computer); case .files: FilesView(); case .mods: ModsView(); case .i4: I4Page(share: model.share) } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).id(model.page).transition(.asymmetric(insertion: (calm ? AnyTransition.opacity : AnyTransition.offset(x: model.back ? -110 : 110).combined(with: .opacity)).animation(.timingCurve(0.1, 0.9, 0.2, 1, duration: 0.45).delay(0.06)), removal: AnyTransition.opacity.animation(.easeOut(duration: 0.08)))) }.animation(.default, value: model.page).clipped()
+                        Wide(pick: model.page, items: [(Page.start, "start"), (.cutscenes, "cutscenes"), (.missions, "missions"), (.sandbox, "sandbox"), (.cars, "cars"), (.weapons, "weapons"), (.life, "city life"), (.wardrobe, "wardrobe"), (.phone, "phone"), (.tv, "tv"), (.radio, "radio"), (.tw, "tw@"), (.saves, "saves"), (.files, "files"), (.mods, "mods"), (.i4, "i4")], choose: Binding { model.page } set: { if $0 == .sandbox { model.enterSandbox() } else { model.page = $0 } }).padding(.top, 30).arrive(model.back ? -40 : 40)
+                        ZStack(alignment: .topLeading) { Group { switch model.page { case .start: StartView(); case .cutscenes: CutscenesView(); case .missions: MissionsView(); case .sandbox: Color.clear; case .cars: CarsView(); case .weapons: WeaponsView(); case .life: ClimateView(); case .wardrobe: WardrobeView(); case .phone: PhoneView(desk: model.saves); case .tv: TVView(tv: model.tv); case .saves: SavesView(desk: model.saves); case .radio: RadioView(radio: model.radio).onAppear { model.radio.read(model.lib) }; case .tw: ComputerView(computer: model.computer); case .files: FilesView(); case .mods: ModsView(); case .i4: I4Page(share: model.share) } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).id(model.page).transition(.asymmetric(insertion: (calm ? AnyTransition.opacity : AnyTransition.offset(x: model.back ? -110 : 110).combined(with: .opacity)).animation(.timingCurve(0.1, 0.9, 0.2, 1, duration: 0.45).delay(0.06)), removal: AnyTransition.opacity.animation(.easeOut(duration: 0.08)))) }.animation(.default, value: model.page).clipped()
                         RadioBar(radio: model.radio)
                     }
                 }
@@ -258,6 +260,7 @@ struct StartView: View {
             HStack(alignment: .top, spacing: 8) {
                 Tile(title: "copy your saves and go back to them", value: "saves", icon: "clock.arrow.circlepath", color: Metro.cobalt, wide: true) { model.page = .saves }
                 Tile(title: "change weapons", value: "weapons", icon: "scope", color: Metro.steel) { model.page = .weapons }
+                Tile(title: "traffic, people, light", value: "city life", icon: "slider.horizontal.3", color: Metro.teal) { model.page = .life }
                 Tile(title: "niko's phone", value: "phone", icon: "candybarphone", color: Metro.teal) { model.page = .phone }
             }.padding(.top, -18)
             HStack(alignment: .top, spacing: 8) {

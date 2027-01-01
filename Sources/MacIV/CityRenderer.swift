@@ -77,7 +77,7 @@ private struct PostU { var a = SIMD4<Float>(), near = SIMD4<Float>(), far = SIMD
 final class CityRenderer: @unchecked Sendable {
     static let shared = CityRenderer()
     private static let hdr = MTLPixelFormat.rgba16Float, shadowSize = 2048, near: Float = 0.12, far: Float = 7000
-    private let r = Renderer.shared, solid: MTLRenderPipelineState, blend: MTLRenderPipelineState, sky: MTLRenderPipelineState, water: MTLRenderPipelineState, corona: MTLRenderPipelineState, shadow: MTLRenderPipelineState, shadowCut: MTLRenderPipelineState, distant: MTLRenderPipelineState, plain: MTLRenderPipelineState, plainBlend: MTLRenderPipelineState, plainSky: MTLRenderPipelineState
+    private let r = Renderer.shared, solid: MTLRenderPipelineState, blend: MTLRenderPipelineState, sky: MTLRenderPipelineState, water: MTLRenderPipelineState, corona: MTLRenderPipelineState, effects: MTLRenderPipelineState, shadow: MTLRenderPipelineState, shadowCut: MTLRenderPipelineState, distant: MTLRenderPipelineState, plain: MTLRenderPipelineState, plainBlend: MTLRenderPipelineState, plainSky: MTLRenderPipelineState
     private let copy: MTLRenderPipelineState, adapt: MTLRenderPipelineState, blur: MTLRenderPipelineState, final: MTLRenderPipelineState
     private let write: MTLDepthStencilState, read: MTLDepthStencilState, none: MTLDepthStencilState, cast: MTLDepthStencilState, shadowMap: MTLTexture, noise: MTLTexture, level: MTLTexture
     private var size = (0, 0), color: MTLTexture!, depth: MTLTexture!, flat: MTLTexture!, flatDepth: MTLTexture!, small: MTLTexture!, glowA: MTLTexture!, glowB: MTLTexture!, mirror: MTLTexture!, mirrorDepth: MTLTexture!, fresh = true
@@ -87,14 +87,14 @@ final class CityRenderer: @unchecked Sendable {
 
     private init() {
         let dev = r.device, lib: MTLLibrary
-        do { lib = try dev.makeLibrary(source: shaderSource + cityShaderSource, options: nil) } catch { fatalError("city shaders: \(error)") }
+        do { lib = try dev.makeLibrary(source: shaderSource + effectShaderSource + cityShaderSource, options: nil) } catch { fatalError("city shaders: \(error)") }
         func pipe(_ v: String, _ f: String?, color: MTLPixelFormat? = CityRenderer.hdr, samples: Int = Renderer.samples, depth: Bool = true, mix: Int = 0) -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor(); d.vertexFunction = lib.makeFunction(name: v); d.fragmentFunction = f.flatMap { lib.makeFunction(name: $0) }; d.rasterSampleCount = samples; if depth { d.depthAttachmentPixelFormat = .depth32Float }
-            if let color { let c = d.colorAttachments[0]!; c.pixelFormat = color; if mix > 0 { c.isBlendingEnabled = true; c.sourceRGBBlendFactor = mix == 1 ? .sourceAlpha : .one; c.destinationRGBBlendFactor = mix == 1 ? .oneMinusSourceAlpha : .one; c.sourceAlphaBlendFactor = .zero; c.destinationAlphaBlendFactor = .one } }
+            if let color { let c = d.colorAttachments[0]!; c.pixelFormat = color; if mix > 0 { c.isBlendingEnabled = true; c.sourceRGBBlendFactor = mix == 1 ? .sourceAlpha : .one; c.destinationRGBBlendFactor = mix == 1 || mix == 3 ? .oneMinusSourceAlpha : .one; c.sourceAlphaBlendFactor = .zero; c.destinationAlphaBlendFactor = .one } }
             return try! dev.makeRenderPipelineState(descriptor: d)
         }
         plain = pipe("vmain", "cityFragment", samples: 1); plainBlend = pipe("vmain", "cityFragment", samples: 1, mix: 1); plainSky = pipe("fullVertex", "skyFragment", samples: 1); solid = pipe("vmain", "cityFragment"); blend = pipe("vmain", "cityFragment", mix: 1); sky = pipe("fullVertex", "skyFragment"); water = pipe("waterVertex", "waterFragment", mix: 1); corona = pipe("coronaVertex", "coronaFragment", mix: 2)
-        distant = pipe("distantVertex", "coronaFragment", mix: 2)
+        distant = pipe("distantVertex", "coronaFragment", mix: 2); effects = pipe("fxVertex", "fxFragment", mix: 3)
         shadow = pipe("shadowVertex", nil, color: nil, samples: 1); shadowCut = pipe("shadowVertex", "shadowCut", color: nil, samples: 1)
         copy = pipe("fullVertex", "copyFragment", samples: 1, depth: false); blur = pipe("fullVertex", "blurFragment", samples: 1, depth: false); adapt = pipe("fullVertex", "adaptFragment", samples: 1, depth: false, mix: 1); final = pipe("fullVertex", "finalFragment", color: Renderer.colorFormat, samples: 1, depth: false)
         func state(_ f: MTLCompareFunction, _ w: Bool) -> MTLDepthStencilState { let d = MTLDepthStencilDescriptor(); d.depthCompareFunction = f; d.isDepthWriteEnabled = w; return dev.makeDepthStencilState(descriptor: d)! }
@@ -133,6 +133,11 @@ final class CityRenderer: @unchecked Sendable {
     }
 
     /// `settled` takes the exposure straight to where it would end up, for still pictures.
+    /// Where something is once its bones have moved. In cutscenes the bones alone can carry a prop far from its starting point, so that says nothing about whether it is in view.
+    static func around(_ rigid: [simd_float4x4], _ g: GPUModel) -> SIMD4<Float>? {
+        var lo = SIMD3<Float>(repeating: .infinity), hi = -lo; for m in rigid { let c = m.columns.3, p = SIMD3(c.x, c.y, c.z); if p.x.isFinite, p.y.isFinite, p.z.isFinite { lo = simd_min(lo, p); hi = simd_max(hi, p) } }
+        guard lo.x <= hi.x else { return nil }; return .init((lo + hi) / 2, simd_distance(lo, hi) / 2 + simd_length(g.center) + max(g.radius, g.wheel.isEmpty ? 0 : 4))
+    }
     func draw(_ cb: MTLCommandBuffer, _ f: SceneFrame, to out: MTLTexture, dt: Float, settled: Bool = false) {
         guard let look = f.city else { return }; let scale = settled ? 1 : pace.scale; resize(Int(Float(out.width) * scale), Int(Float(out.height) * scale)); draws = 0; if !settled { pace.watch(cb) }
         let cam = look.camera, l = look.light, aspect = Float(out.width) / Float(out.height), eye = cam.eye, end = look.weather.sight
@@ -148,7 +153,7 @@ final class CityRenderer: @unchecked Sendable {
             let w = it.world * SIMD4<Float>(it.model.center, 1), at = SIMD4<Float>(w.x, w.y, w.z, max(it.model.radius, it.model.wheel.isEmpty ? 0 : 4))
             guard let sk = it.model.skeleton, !it.isWorld else { return .init(item: it, skin: nil, rigid: [it.world], at: at) }
             let rigid = (it.pose ?? sk.bind).map { it.world * $0 }, skin = zip(rigid, sk.inverseBind).enumerated().map { i, x in it.hidden.contains(i) ? simd_float4x4() : x.0 * x.1 }
-            return .init(item: it, skin: r.device.makeBuffer(bytes: skin, length: 64 * skin.count), rigid: rigid, at: at)
+            return .init(item: it, skin: r.device.makeBuffer(bytes: skin, length: 64 * skin.count), rigid: rigid, at: it.pose == nil ? at : Self.around(rigid, it.model) ?? at)
         }
         var bound: ObjectIdentifier?, picked = false
         func mesh(_ e: MTLRenderCommandEncoder, _ g: GPUMesh, _ u0: DrawU, _ n: Int, pictures: Bool) {
@@ -227,6 +232,10 @@ final class CityRenderer: @unchecked Sendable {
         if let grid, grid.count > 0 { e.setDepthBias(0, slopeScale: 0, clamp: 0); e.setRenderPipelineState(corona); e.setDepthStencilState(read); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: grid.count) }
         if look.night > 0.02 { e.setDepthBias(0, slopeScale: 0, clamp: 0); e.setDepthStencilState(read); if beams.count > 0 { e.setRenderPipelineState(corona); e.setVertexBuffer(beams.lights, offset: 0, index: 5); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: beams.count) }
             if let d = look.distant { var k = SIMD4<Float>(look.traffic ? 1 : 0, 0, 0, 0); e.setRenderPipelineState(distant); e.setVertexBuffer(d.buffer, offset: 0, index: 0); e.setVertexBytes(&k, length: 16, index: 1); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count * 6) } }
+        // The far lights use the camera's slot for themselves, so put it back.
+        if let fx = f.fx { e.setRenderPipelineState(effects); e.setDepthStencilState(read); e.setVertexBytes(&fu, length: 208, index: 1); let base = (l.sun * max(0, look.sun.z) * 0.35 + (l.ambient0 + l.ambient1) * 0.5) * 0.45, grey = simd_dot(base, [0.2125, 0.7154, 0.0721]), n = look.night
+            // Lamps and windows light smoke at night, so it is warmer and brighter than the sky alone would make it.
+            fx.draw(e, lit: simd_mix(base, SIMD3(1.12, 1, 0.84) * grey * 2, .init(repeating: 0.65 * n)), glow: 0.45 + 3.6 * n, hdr: true) }
         e.endEncoding()
 
         // Exposure, glow and colour.
